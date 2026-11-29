@@ -1,5 +1,6 @@
 #pragma once
 
+#include "Assets/Animation.hpp"
 #include "Assets/Skeleton.hpp"
 #include "Renderer/OpenGL/Mesh.hpp"
 
@@ -54,6 +55,8 @@ struct Model
     std::vector<std::shared_ptr<ModelNode>> NodeTable;
     /// Optional; null when the model has no skeleton.
     std::shared_ptr<KomaEngine::Skeleton> SkeletonData;
+    /// Animation data independent of Assimp. Empty for static models.
+    std::vector<KomaEngine::AnimationClip> Animations;
 };
 
 class ModelImporter

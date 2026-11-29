@@ -49,6 +49,156 @@ namespace
         return true;
     }
 
+    bool IsFiniteVec3(const aiVector3D& value)
+    {
+        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+    }
+
+    bool IsFiniteQuaternion(const aiQuaternion& value)
+    {
+        return std::isfinite(value.w) && std::isfinite(value.x) &&
+               std::isfinite(value.y) && std::isfinite(value.z);
+    }
+
+    bool IsUsableQuaternion(const aiQuaternion& value)
+    {
+        if (!IsFiniteQuaternion(value))
+            return false;
+        const glm::quat q(value.w, value.x, value.y, value.z);
+        return glm::length(q) > 1e-8f;
+    }
+
+    glm::quat ToGLMQuaternion(const aiQuaternion& value)
+    {
+        return glm::normalize(glm::quat(value.w, value.x, value.y, value.z));
+    }
+
+    void ImportAnimations(
+        const aiScene& scene,
+        Model& model,
+        const std::unordered_map<const aiNode*, std::size_t>& aiNodeToModelIndex
+    )
+    {
+        if (scene.mNumAnimations == 0)
+            return;
+
+        model.Animations.reserve(scene.mNumAnimations);
+
+        std::size_t totalTracks = 0;
+        std::size_t resolvedTracks = 0;
+        std::size_t unresolvedTracks = 0;
+        std::size_t emptyTracks = 0;
+        std::size_t invalidKeys = 0;
+
+        for (unsigned int ai = 0; ai < scene.mNumAnimations; ++ai)
+        {
+            const aiAnimation* source = scene.mAnimations[ai];
+            if (source == nullptr)
+                continue;
+
+            KomaEngine::AnimationClip clip;
+            if (source->mName.length > 0)
+                clip.Name = source->mName.C_Str();
+
+            clip.Duration = std::isfinite(source->mDuration) ? source->mDuration : 0.0;
+            clip.TicksPerSecond = std::isfinite(source->mTicksPerSecond) ? source->mTicksPerSecond : 0.0;
+            if (!std::isfinite(source->mDuration) || !std::isfinite(source->mTicksPerSecond))
+            {
+                Logger::Warning("ModelImporter: invalid animation timing in clip '" + clip.Name + "'");
+            }
+
+            clip.Tracks.reserve(source->mNumChannels);
+            for (unsigned int ci = 0; ci < source->mNumChannels; ++ci)
+            {
+                const aiNodeAnim* channel = source->mChannels[ci];
+                if (channel == nullptr)
+                {
+                    unresolvedTracks++;
+                    Logger::Warning("ModelImporter: null animation channel in clip '" + clip.Name + "'");
+                    continue;
+                }
+
+                KomaEngine::AnimationTrack track;
+                if (channel->mNodeName.length > 0)
+                    track.NodeName = channel->mNodeName.C_Str();
+
+                const aiNode* aiNode = scene.mRootNode->FindNode(channel->mNodeName);
+                if (aiNode != nullptr)
+                {
+                    const auto nodeIt = aiNodeToModelIndex.find(aiNode);
+                    if (nodeIt != aiNodeToModelIndex.end() && nodeIt->second < model.NodeTable.size())
+                    {
+                        track.NodeIndex = nodeIt->second;
+                        resolvedTracks++;
+                    }
+                }
+                if (track.NodeIndex == KomaEngine::kInvalidModelNodeIndex)
+                {
+                    unresolvedTracks++;
+                    Logger::Warning("ModelImporter: unresolved animation channel '" + track.NodeName +
+                                    "' in clip '" + clip.Name + "'");
+                }
+
+                track.PositionKeys.reserve(channel->mNumPositionKeys);
+                for (unsigned int ki = 0; ki < channel->mNumPositionKeys; ++ki)
+                {
+                    const aiVectorKey& key = channel->mPositionKeys[ki];
+                    if (!std::isfinite(key.mTime) || !IsFiniteVec3(key.mValue))
+                    {
+                        invalidKeys++;
+                        continue;
+                    }
+                    track.PositionKeys.push_back({key.mTime, glm::vec3(key.mValue.x, key.mValue.y, key.mValue.z)});
+                }
+
+                track.RotationKeys.reserve(channel->mNumRotationKeys);
+                for (unsigned int ki = 0; ki < channel->mNumRotationKeys; ++ki)
+                {
+                    const aiQuatKey& key = channel->mRotationKeys[ki];
+                    if (!std::isfinite(key.mTime) || !IsUsableQuaternion(key.mValue))
+                    {
+                        invalidKeys++;
+                        continue;
+                    }
+                    track.RotationKeys.push_back({key.mTime, ToGLMQuaternion(key.mValue)});
+                }
+
+                track.ScaleKeys.reserve(channel->mNumScalingKeys);
+                for (unsigned int ki = 0; ki < channel->mNumScalingKeys; ++ki)
+                {
+                    const aiVectorKey& key = channel->mScalingKeys[ki];
+                    if (!std::isfinite(key.mTime) || !IsFiniteVec3(key.mValue))
+                    {
+                        invalidKeys++;
+                        continue;
+                    }
+                    track.ScaleKeys.push_back({key.mTime, glm::vec3(key.mValue.x, key.mValue.y, key.mValue.z)});
+                }
+
+                if (track.PositionKeys.empty() && track.RotationKeys.empty() && track.ScaleKeys.empty())
+                    emptyTracks++;
+
+                clip.Tracks.push_back(std::move(track));
+                totalTracks++;
+            }
+
+            if (clip.Tracks.empty())
+            {
+                Logger::Warning("ModelImporter: animation clip '" + clip.Name + "' has no channels");
+            }
+
+            model.Animations.push_back(std::move(clip));
+        }
+
+        Logger::Info(
+            "Animations imported: clips=" + std::to_string(model.Animations.size()) +
+            " tracks=" + std::to_string(totalTracks) +
+            " resolvedNodes=" + std::to_string(resolvedTracks) +
+            " unresolvedNodes=" + std::to_string(unresolvedTracks) +
+            " emptyTracks=" + std::to_string(emptyTracks) +
+            " invalidKeys=" + std::to_string(invalidKeys));
+    }
+
     ImportedMaterial ConvertMaterial(
         const aiMaterial* material,
         const std::filesystem::path& modelDirectory)
@@ -332,6 +482,11 @@ namespace
 
         ctx.model->NodeTable[thisModelIndex] = std::make_shared<ModelNode>(result);
         return result;
+    }
+
+    static double BindPoseMaxAbsErrVec3(const glm::vec3& a, const glm::vec3& b)
+    {
+        return std::max({std::fabs(a.x - b.x), std::fabs(a.y - b.y), std::fabs(a.z - b.z)});
     }
 } // namespace
 
@@ -662,22 +817,19 @@ Model ModelImporter::Load(const std::filesystem::path& path)
         }
         Logger::Info("Skeleton bone bindings imported (total entries across skinned model meshes): " + std::to_string(totalBindings));
         Logger::Info(
-            "SkinWeights (diagnostic): meshesWithSkinWeights=" + std::to_string(meshesWithSkinWeights) +
-            " totalInfluencesImported(raw,after filters)=" + std::to_string(totalInfluencesImported) +
-            " discardedInvalid=" + std::to_string(totalInfluencesDiscardedInvalid) +
-            " (oob=" + std::to_string(totalInfluencesDiscardedOob) +
-            " nonFinite=" + std::to_string(totalInfluencesDiscardedNonFinite) +
-            " <=eps=" + std::to_string(totalInfluencesDiscardedZeroEps) +
-            " badBone=" + std::to_string(totalInfluencesDiscardedBadBone) + ")" +
-            " verticesWithNoInfluences=" + std::to_string(totalVertsWithNoInfluences) +
-            " maxInfluencesPerVertex=" + std::to_string(maxInfluencesPerVertex));
+            "Skin weights imported: meshes=" + std::to_string(meshesWithSkinWeights) +
+            " influences=" + std::to_string(totalInfluencesImported) +
+            " discarded=" + std::to_string(totalInfluencesDiscardedInvalid) +
+            " withoutInfluences=" + std::to_string(totalVertsWithNoInfluences));
     }
     else
     {
         model.SkeletonData.reset();
         for (auto& mm : model.Meshes)
-            mm.SkinWeights.resize(mm.Mesh ? 0 : 0); // keep empty if no mesh; but Mesh exists; set to empty vectors per vertex not needed
+            mm.SkinWeights.resize(mm.Mesh ? 0 : 0);
     }
+
+    ImportAnimations(*scene, model, aiNodeToModelIndex);
 
     return model;
 }

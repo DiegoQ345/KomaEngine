@@ -8,7 +8,8 @@
 #include <string>
 
 Mesh::Mesh(const std::vector<Vertex>& vertices, const std::vector<unsigned int>& indices)
-    : m_VertexArray()
+    : m_Vertices(vertices)
+    , m_VertexArray()
     , m_VertexBuffer(vertices.data(), static_cast<GLsizeiptr>(vertices.size() * sizeof(Vertex)))
     , m_IndexBuffer(indices.data(), indices.size())
 {
@@ -78,4 +79,13 @@ void Mesh::Draw() const
         GL_UNSIGNED_INT,
         nullptr
     );
+}
+
+std::vector<glm::vec3> Mesh::GetPositions() const
+{
+    std::vector<glm::vec3> out;
+    out.reserve(m_Vertices.size());
+    for (const auto& v : m_Vertices)
+        out.push_back(glm::vec3(v.px, v.py, v.pz));
+    return out;
 }

@@ -27,11 +27,14 @@ add_library(Engine STATIC
     Renderer/OpenGL/IndexBuffer.cpp
     Renderer/OpenGL/Material.cpp
     Renderer/OpenGL/CubeMapTexture.cpp
+    Renderer/OpenGL/DebugLineRenderer.cpp
     Renderer/OpenGL/Mesh.cpp
     Renderer/OpenGL/ModelRenderer.cpp
     Renderer/OpenGL/Renderer.cpp
     Renderer/OpenGL/Shader.cpp
     Renderer/OpenGL/ShadowMap.cpp
+    Renderer/OpenGL/SkinnedMeshGpuData.cpp
+    Renderer/OpenGL/SkinningMatrices.cpp
     Renderer/OpenGL/Skybox.cpp
     Renderer/OpenGL/Texture2D.cpp
     Renderer/OpenGL/VertexArray.cpp

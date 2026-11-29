@@ -42,6 +42,15 @@ void CameraController::Update(float deltaTime)
     }
 
     const glm::vec2 delta = m_Input.GetMouseDelta();
+    static bool firstMouseFrame = true;
+    if (firstMouseFrame)
+    {
+        // Initialize yaw/pitch from current camera rotation to avoid snapping away from initial framing
+        glm::vec3 f = m_Camera.GetForward();
+        m_Yaw = glm::degrees(atan2(-f.x, -f.z));
+        m_Pitch = glm::degrees(asin(glm::clamp(f.y, -1.0f, 1.0f)));
+        firstMouseFrame = false;
+    }
 
     if (delta.x != 0.0f || delta.y != 0.0f)
     {

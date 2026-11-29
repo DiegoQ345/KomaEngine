@@ -1,5 +1,6 @@
 #include "Application.hpp"
 
+#include "Animation/BoneInspector.hpp"
 #include "Assets/AssetManager.hpp"
 #include "Assets/Import/ModelImporter.hpp"
 #include "Core/AssetPaths.hpp"
@@ -14,6 +15,7 @@
 #include "Renderer/OpenGL/Mesh.hpp"
 #include "Renderer/OpenGL/Material.hpp"
 #include "Renderer/OpenGL/Mesh.hpp"
+#include "Renderer/OpenGL/DebugLineRenderer.hpp"
 #include "Renderer/OpenGL/ModelRenderer.hpp"
 #include "Renderer/OpenGL/Renderer.hpp"
 #include "Renderer/OpenGL/ShadowMap.hpp"
@@ -75,7 +77,8 @@ void Application::Run()
     Logger::Info(std::string("Renderer: ") + reinterpret_cast<const char*>(glGetString(GL_RENDERER)));
 
     Camera camera;
-    camera.SetPosition(glm::vec3(0.0f, 0.5f, -1.0f));
+    camera.SetPosition(glm::vec3(-0.19f, 0.5f, -0.3f));
+    camera.SetRotationEulerDegrees(glm::vec3(-9.0f, 0.0f, 0.0f));
 
     const auto updateViewport = [&window, &camera, this]() {
         int width = 0;
@@ -334,7 +337,7 @@ void Application::Run()
     materialInstRight.GetTransform().SetScale(glm::vec3(0.9f, 0.9f, 0.9f));
 
     auto& characterInst = scene.AddGameObject("CharacterInst");
-    characterInst.GetTransform().SetPosition(glm::vec3(0.0f, 0.0f, -4.0f));
+    characterInst.GetTransform().SetPosition(glm::vec3(0.0f, -0.979f, -4.0f));
     characterInst.GetTransform().SetRotationEulerDegrees(glm::vec3(0.0f, 0.0f, 0.0f));
     characterInst.GetTransform().SetScale(glm::vec3(0.01f, 0.01f, 0.01f));
 
@@ -346,6 +349,90 @@ void Application::Run()
     ModelRenderer materialRendererA(importedModel, importedMaterials);
     ModelRenderer materialRendererB(importedModel, importedMaterials);
     ModelRenderer characterRenderer(characterModel, characterMaterials);
+
+    BoneInspector boneInspector;
+    const BoneInspectorResult boneInspection = boneInspector.Inspect(*characterModel);
+    Logger::Info("Bone inspector: bones=" + std::to_string(boneInspection.BoneCount) +
+        " nodes=" + std::to_string(boneInspection.NodeCount) +
+        " invalidNodeIndices=" + std::to_string(boneInspection.InvalidNodeIndexCount) +
+        " invalidParentIndices=" + std::to_string(boneInspection.InvalidParentIndexCount));
+
+    DebugLineRenderer boneDebugLines;
+    bool boneDebugReady = boneDebugLines.Initialize();
+    bool boneInspectorEnabled = false;
+    bool showBoneMarkers = true;
+    bool showBoneConnections = true;
+    bool showBoneAxes = true;
+    std::size_t markerStart = 0;
+    std::size_t markerCount = 0;
+    std::size_t connectionStart = 0;
+    std::size_t connectionCount = 0;
+    std::size_t axisStart = 0;
+    std::size_t axisCount = 0;
+
+    if (boneDebugReady)
+    {
+        const glm::mat4 rootMatrix = scene.GetWorldMatrix(characterInst);
+        const glm::vec3 markerColor{1.0f, 0.85f, 0.1f};
+        const glm::vec3 connectionColor{0.55f, 0.55f, 0.6f};
+        const glm::vec3 axisXColor{1.0f, 0.2f, 0.2f};
+        const glm::vec3 axisYColor{0.2f, 1.0f, 0.2f};
+        const glm::vec3 axisZColor{0.2f, 0.4f, 1.0f};
+        const float markerHalfSize = 0.018f;
+        const float axisLength = 0.06f;
+
+        boneDebugLines.Begin();
+        markerStart = boneDebugLines.GetVertexCount();
+        for (const BoneInspectorBoneInfo& bone : boneInspection.Bones)
+        {
+            if (!bone.HasValidNodeIndex || !bone.HasFiniteTransform)
+                continue;
+            const glm::mat4 worldBone = rootMatrix * bone.GlobalTransform;
+            const glm::vec3 p = glm::vec3(worldBone[3]);
+            boneDebugLines.AddLine(p - glm::vec3(markerHalfSize, 0.0f, 0.0f), p + glm::vec3(markerHalfSize, 0.0f, 0.0f), markerColor);
+            boneDebugLines.AddLine(p - glm::vec3(0.0f, markerHalfSize, 0.0f), p + glm::vec3(0.0f, markerHalfSize, 0.0f), markerColor);
+            boneDebugLines.AddLine(p - glm::vec3(0.0f, 0.0f, markerHalfSize), p + glm::vec3(0.0f, 0.0f, markerHalfSize), markerColor);
+        }
+        markerCount = boneDebugLines.GetVertexCount() - markerStart;
+
+        connectionStart = boneDebugLines.GetVertexCount();
+        for (const BoneInspectorBoneInfo& bone : boneInspection.Bones)
+        {
+            if (!bone.HasValidNodeIndex || !bone.HasFiniteTransform || !bone.HasValidParentIndex || bone.ParentBoneIndex < 0)
+                continue;
+            const std::size_t parentIndex = static_cast<std::size_t>(bone.ParentBoneIndex);
+            if (parentIndex >= boneInspection.Bones.size())
+                continue;
+            const BoneInspectorBoneInfo& parent = boneInspection.Bones[parentIndex];
+            if (!parent.HasValidNodeIndex || !parent.HasFiniteTransform)
+                continue;
+            const glm::vec3 childPos = glm::vec3(rootMatrix * bone.GlobalTransform[3]);
+            const glm::vec3 parentPos = glm::vec3(rootMatrix * parent.GlobalTransform[3]);
+            boneDebugLines.AddLine(parentPos, childPos, connectionColor);
+        }
+        connectionCount = boneDebugLines.GetVertexCount() - connectionStart;
+
+        axisStart = boneDebugLines.GetVertexCount();
+        for (const BoneInspectorBoneInfo& bone : boneInspection.Bones)
+        {
+            if (!bone.HasValidNodeIndex || !bone.HasFiniteTransform)
+                continue;
+            const glm::mat4 worldBone = rootMatrix * bone.GlobalTransform;
+            const glm::vec3 p = glm::vec3(worldBone[3]);
+            const glm::vec3 x = glm::normalize(glm::vec3(worldBone[0])) * axisLength;
+            const glm::vec3 y = glm::normalize(glm::vec3(worldBone[1])) * axisLength;
+            const glm::vec3 z = glm::normalize(glm::vec3(worldBone[2])) * axisLength;
+            boneDebugLines.AddLine(p, p + x, axisXColor);
+            boneDebugLines.AddLine(p, p + y, axisYColor);
+            boneDebugLines.AddLine(p, p + z, axisZColor);
+        }
+        axisCount = boneDebugLines.GetVertexCount() - axisStart;
+        boneDebugLines.End();
+        Logger::Info("Bone inspector debug lines: markers=" + std::to_string(markerCount / 2) +
+            " connections=" + std::to_string(connectionCount / 2) +
+            " axes=" + std::to_string(axisCount / 2));
+        Logger::Info("Bone inspector controls: F1 enable, F2 markers, F3 connections, F4 axes");
+    }
 
     Input input(window.GetHandle());
     CameraController cameraController(camera, input, window);
@@ -384,15 +471,9 @@ void Application::Run()
 
     auto last = std::chrono::steady_clock::now();
     using clock = std::chrono::steady_clock;
-    double benchAccumFrameMs = 0.0;
-    double benchAccumCpuRenderMs = 0.0;
-    uint64_t benchAccumFrames = 0;
-    uint64_t benchAccumDrawCalls = 0;
-    auto benchReportStart = clock::now();
 
     while (!window.ShouldClose())
     {
-        const auto frameStartTp = clock::now();
         window.PollEvents();
 
         const auto now = std::chrono::steady_clock::now();
@@ -412,10 +493,38 @@ void Application::Run()
         {
             window.Close();
         }
+        static bool prevF8 = false;
+        const bool nowF8 = input.IsKeyDown(Key::F8);
+        if (nowF8 && !prevF8)
+        {
+            ModelRenderer::s_ForceDisableSkinningAB = !ModelRenderer::s_ForceDisableSkinningAB;
+            Logger::Info(std::string("Skinning comparison: ") + (ModelRenderer::s_ForceDisableSkinningAB ? "A (disabled)" : "B (GPU)"));
+        }
+        prevF8 = nowF8;
+
+        static bool prevF1 = false;
+        static bool prevF2 = false;
+        static bool prevF3 = false;
+        static bool prevF4 = false;
+        const bool nowF1 = input.IsKeyPressed(Key::F1);
+        const bool nowF2 = input.IsKeyPressed(Key::F2);
+        const bool nowF3 = input.IsKeyPressed(Key::F3);
+        const bool nowF4 = input.IsKeyPressed(Key::F4);
+        if (nowF1 && !prevF1 && boneDebugReady)
+            boneInspectorEnabled = !boneInspectorEnabled;
+        if (nowF2 && !prevF2)
+            showBoneMarkers = !showBoneMarkers;
+        if (nowF3 && !prevF3)
+            showBoneConnections = !showBoneConnections;
+        if (nowF4 && !prevF4)
+            showBoneAxes = !showBoneAxes;
+        prevF1 = nowF1;
+        prevF2 = nowF2;
+        prevF3 = nowF3;
+        prevF4 = nowF4;
 
         Update(deltaTime);
 
-        const auto renderStartTp = clock::now();
         const glm::vec3 lightDirection = glm::normalize(glm::vec3(0.5f, 1.0f, 0.3f));
         const glm::mat4 lightView = glm::lookAt(
             lightDirection * 10.0f,
@@ -448,6 +557,17 @@ void Application::Run()
                 depthShader->SetMat4("u_Model", scene.GetWorldMatrix(*object));
                 renderer.Draw(cube);
             }
+            Shader* skShadowList[] = {
+                materialRendererA.GetSkinnedShadowShader(),
+                materialRendererB.GetSkinnedShadowShader(),
+                characterRenderer.GetSkinnedShadowShader()
+            };
+            for (Shader* ss : skShadowList)
+            {
+                if (!ss) continue;
+                ss->Bind();
+                ss->SetMat4("u_LightViewProjection", shadowMap.GetLightSpaceMatrix());
+            }
             materialRendererA.DrawDepth(scene.GetWorldMatrix(materialInstLeft), *depthShader, renderer);
             materialRendererB.DrawDepth(scene.GetWorldMatrix(materialInstRight), *depthShader, renderer);
             characterRenderer.DrawDepth(scene.GetWorldMatrix(characterInst), *depthShader, renderer);
@@ -474,7 +594,6 @@ void Application::Run()
         shader->SetFloat("u_ShadowBias", shadowMap.GetBias());
         shadowMap.BindTexture(2);
         shader->SetInt("u_ShadowMap", 2);
-
         const auto& pointLights = scene.GetPointLights();
         const int pointLightCount = std::min<std::size_t>(pointLights.size(), 4);
         shader->SetInt("u_PointLightCount", pointLightCount);
@@ -484,6 +603,35 @@ void Application::Run()
             const std::string colorName = "u_PointLightColor[" + std::to_string(i) + "]";
             shader->SetVec3(positionName.c_str(), pointLights[i].Position);
             shader->SetVec3(colorName.c_str(), pointLights[i].Color);
+        }
+        // Propagate globals to all skinned shaders (reusable)
+        Shader* skinnedShaders[] = {
+            materialRendererA.GetSkinnedBasicShader(),
+            materialRendererB.GetSkinnedBasicShader(),
+            characterRenderer.GetSkinnedBasicShader()
+        };
+        for (Shader* ssk : skinnedShaders)
+        {
+            if (!ssk) continue;
+            ssk->Bind();
+            ssk->SetMat4("u_ViewProjection", viewProjection);
+            ssk->SetVec3("u_CameraPosition", camera.GetPosition());
+            ssk->SetVec3("u_LightDirection", lightDirection);
+            ssk->SetVec3("u_AmbientColor", skybox.GetAmbientColor());
+            ssk->SetMat4("u_LightSpaceMatrix", shadowMap.GetLightSpaceMatrix());
+            ssk->SetInt("u_ShadowEnabled", 1);
+            ssk->SetFloat("u_ShadowBias", shadowMap.GetBias());
+            ssk->SetInt("u_ShadowMap", 2);
+            ssk->SetBool("u_ToneMappingEnabled", true);
+            ssk->SetBool("u_UnlitTest", false);
+            ssk->SetInt("u_PointLightCount", pointLightCount);
+            for (int i = 0; i < pointLightCount; i++)
+            {
+                const std::string positionName = "u_PointLightPosition[" + std::to_string(i) + "]";
+                const std::string colorName = "u_PointLightColor[" + std::to_string(i) + "]";
+                ssk->SetVec3(positionName.c_str(), pointLights[i].Position);
+                ssk->SetVec3(colorName.c_str(), pointLights[i].Color);
+            }
         }
 
         if (kBenchmarkMode)
@@ -511,35 +659,19 @@ void Application::Run()
         }
 
         skybox.Draw(camera, renderer, m_Time);
-        const auto renderEndTp = clock::now();
+
+        if (boneInspectorEnabled && boneDebugReady)
+        {
+            if (showBoneMarkers)
+                boneDebugLines.DrawRange(viewProjection, markerStart, markerCount);
+            if (showBoneConnections)
+                boneDebugLines.DrawRange(viewProjection, connectionStart, connectionCount);
+            if (showBoneAxes)
+                boneDebugLines.DrawRange(viewProjection, axisStart, axisCount);
+        }
 
         window.SwapBuffers();
-        const auto frameEndTp = clock::now();
 
-        const double frameMs = std::chrono::duration<double, std::milli>(frameEndTp - frameStartTp).count();
-        const double cpuRenderMs = std::chrono::duration<double, std::milli>(renderEndTp - renderStartTp).count();
-        benchAccumFrameMs += frameMs;
-        benchAccumCpuRenderMs += cpuRenderMs;
-        benchAccumFrames += 1;
-        benchAccumDrawCalls += static_cast<uint64_t>(renderer.GetDrawCalls());
-
-        const double reportElapsedSec = std::chrono::duration<double>(frameEndTp - benchReportStart).count();
-        if (reportElapsedSec >= 1.0 && benchAccumFrames > 0)
-        {
-            const double avgFrameMs = benchAccumFrameMs / static_cast<double>(benchAccumFrames);
-            const double avgCpuRenderMs = benchAccumCpuRenderMs / static_cast<double>(benchAccumFrames);
-            const double avgFps = (avgFrameMs > 0.0) ? (1000.0 / avgFrameMs) : 0.0;
-            const double avgDrawCalls = static_cast<double>(benchAccumDrawCalls) / static_cast<double>(benchAccumFrames);
-            Logger::Info("[Benchmark] avgFPS=" + std::to_string(avgFps) +
-                         " frameMs=" + std::to_string(avgFrameMs) +
-                         " cpuRenderMs=" + std::to_string(avgCpuRenderMs) +
-                         " drawCalls=" + std::to_string(avgDrawCalls));
-            benchAccumFrameMs = 0.0;
-            benchAccumCpuRenderMs = 0.0;
-            benchAccumFrames = 0;
-            benchAccumDrawCalls = 0;
-            benchReportStart = frameEndTp;
-        }
     }
 }
 

@@ -19,7 +19,12 @@ enum class Key
     LeftShift,
     RightShift,
     LeftControl,
-    RightControl
+    RightControl,
+    F1,
+    F2,
+    F3,
+    F4,
+    F8
 };
 
 enum class MouseButton
@@ -41,6 +46,7 @@ public:
     void Update();
 
     bool IsKeyPressed(Key key) const;
+    bool IsKeyDown(Key key) const { return IsKeyPressed(key); }
     bool IsMouseButtonPressed(MouseButton button) const;
     glm::vec2 GetMousePosition() const;
     glm::vec2 GetMouseDelta() const;

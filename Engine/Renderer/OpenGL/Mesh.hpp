@@ -4,6 +4,8 @@
 #include "VertexArray.hpp"
 #include "VertexBuffer.hpp"
 
+#include <glm/vec3.hpp>
+
 #include <cstddef>
 #include <vector>
 
@@ -31,8 +33,10 @@ public:
     Mesh& operator=(const Mesh&) = delete;
 
     void Draw() const;
+    std::vector<glm::vec3> GetPositions() const;
 
 private:
+    std::vector<Vertex> m_Vertices;
     VertexArray m_VertexArray;
     VertexBuffer m_VertexBuffer;
     IndexBuffer m_IndexBuffer;

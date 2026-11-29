@@ -26,6 +26,11 @@ namespace
             case Key::RightShift:   return GLFW_KEY_RIGHT_SHIFT;
             case Key::LeftControl:  return GLFW_KEY_LEFT_CONTROL;
             case Key::RightControl: return GLFW_KEY_RIGHT_CONTROL;
+            case Key::F1:           return GLFW_KEY_F1;
+            case Key::F2:           return GLFW_KEY_F2;
+            case Key::F3:           return GLFW_KEY_F3;
+            case Key::F4:           return GLFW_KEY_F4;
+            case Key::F8:           return GLFW_KEY_F8;
         }
 
         return GLFW_KEY_UNKNOWN;
