@@ -4,11 +4,59 @@
 
 #include <glm/gtc/quaternion.hpp>
 
+#include <algorithm>
 #include <cmath>
 #include <cstddef>
 #include <functional>
 #include <string>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
 #include <vector>
+
+struct BoneInspectorNodeInfo
+{
+    std::size_t NodeIndex = KomaEngine::kInvalidModelNodeIndex;
+    std::string NodeName;
+    std::size_t Depth = 0;
+    std::size_t ParentNodeIndex = KomaEngine::kInvalidModelNodeIndex;
+    std::vector<std::size_t> ChildNodeIndices;
+    bool IsBone = false;
+    std::size_t BoneIndex = KomaEngine::kInvalidModelNodeIndex;
+    int ParentBoneIndex = -1;
+    glm::mat4 LocalTransform{1.0f};
+    glm::mat4 GlobalTransform{1.0f};
+    glm::mat4 BindLocalTransform{1.0f};
+    bool HasLocalTransform = false;
+    bool HasGlobalTransform = false;
+    bool HasBindLocalTransform = false;
+    bool BindLocalMatchesNodeLocal = false;
+};
+
+struct BoneInspectorBindingInfo
+{
+    std::size_t MeshIndex = 0;
+    std::size_t SkeletonBoneIndex = KomaEngine::kInvalidModelNodeIndex;
+    std::size_t BindingIndexInMesh = 0;
+    glm::mat4 InverseBindMatrix{1.0f};
+    bool HasInverseBindMatrix = false;
+};
+
+enum class BoneInspectorBindingQueryStatus
+{
+    Valid,
+    InvalidMeshIndex,
+    InvalidBoneIndex
+};
+
+struct BoneInspectorBindingQueryResult
+{
+    BoneInspectorBindingQueryStatus Status = BoneInspectorBindingQueryStatus::Valid;
+    std::vector<BoneInspectorBindingInfo> Bindings;
+
+    bool IsValidQuery() const { return Status == BoneInspectorBindingQueryStatus::Valid; }
+    bool HasBindings() const { return !Bindings.empty(); }
+};
 
 struct BoneInspectorBoneInfo
 {
@@ -16,7 +64,11 @@ struct BoneInspectorBoneInfo
     std::string Name;
     std::size_t NodeIndex = KomaEngine::kInvalidModelNodeIndex;
     int ParentBoneIndex = -1;
+    std::string ParentBoneName;
+    std::size_t ImmediateParentNodeIndex = KomaEngine::kInvalidModelNodeIndex;
+    int ImmediateParentBoneIndex = -1;
     std::vector<std::size_t> ChildBoneIndices;
+    std::vector<std::string> ChildBoneNames;
     glm::mat4 LocalTransform{1.0f};
     glm::mat4 GlobalTransform{1.0f};
     glm::vec3 GlobalPosition{0.0f};
@@ -27,34 +79,174 @@ struct BoneInspectorBoneInfo
     bool HasFiniteTransform = false;
 };
 
+struct BoneInspectorHierarchyDiagnostics
+{
+    bool RootNodeCountMatchesNodeTable = false;
+    bool DfsOrderMatchesNodeTable = false;
+    std::size_t DfsNodeCount = 0;
+    std::size_t InvalidNodeTableEntryCount = 0;
+    std::size_t AmbiguousBoneNodeIndexCount = 0;
+    std::size_t InvalidBoneNodeIndexCount = 0;
+    std::size_t InvalidParentBoneIndexCount = 0;
+    std::size_t CircularBoneParentCount = 0;
+    std::size_t InconsistentParentChildCount = 0;
+    std::size_t InvalidNodeTransformCount = 0;
+    std::size_t InvalidNodeRelationshipCount = 0;
+    std::size_t InvalidBindTransformCount = 0;
+    std::size_t InvalidBoneBindingCount = 0;
+    std::size_t NonFiniteInverseBindCount = 0;
+    std::vector<std::size_t> AmbiguousBoneNodeIndices;
+    std::vector<std::size_t> InvalidBoneNodeIndices;
+    std::vector<std::size_t> InvalidParentBoneIndices;
+    std::vector<std::size_t> CircularBoneParentIndices;
+    std::vector<std::size_t> InconsistentParentChildIndices;
+    std::vector<std::size_t> InvalidNodeTransformIndices;
+    std::vector<std::size_t> InvalidNodeRelationshipIndices;
+    std::vector<std::size_t> InvalidBindTransformBoneIndices;
+    std::vector<std::pair<std::size_t, std::size_t>> InvalidBoneBindingIndices;
+    std::vector<std::pair<std::size_t, std::size_t>> NonFiniteInverseBindIndices;
+};
+
 struct BoneInspectorResult
 {
+    bool IsValid() const
+    {
+        return !HasErrors();
+    }
+
+    bool HasErrors() const
+    {
+        return !Diagnostics.RootNodeCountMatchesNodeTable ||
+               !Diagnostics.DfsOrderMatchesNodeTable ||
+               Diagnostics.InvalidNodeTableEntryCount > 0 ||
+                Diagnostics.AmbiguousBoneNodeIndexCount > 0 ||
+                Diagnostics.InvalidBoneNodeIndexCount > 0 ||
+                Diagnostics.InvalidParentBoneIndexCount > 0 ||
+                Diagnostics.CircularBoneParentCount > 0 ||
+                Diagnostics.InconsistentParentChildCount > 0 ||
+                Diagnostics.InvalidNodeTransformCount > 0 ||
+                Diagnostics.InvalidNodeRelationshipCount > 0 ||
+                Diagnostics.InvalidBindTransformCount > 0 ||
+                Diagnostics.InvalidBoneBindingCount > 0 ||
+                Diagnostics.NonFiniteInverseBindCount > 0 ||
+
+                InvalidNodeIndexCount > 0 ||
+                InvalidParentIndexCount > 0 ||
+                InvalidTransformCount > 0;
+    }
+
     bool HasSkeleton = false;
     std::size_t BoneCount = 0;
     std::size_t NodeCount = 0;
+    std::size_t IntermediateNodeCount = 0;
     std::size_t InvalidNodeIndexCount = 0;
     std::size_t InvalidParentIndexCount = 0;
     std::size_t InvalidTransformCount = 0;
     std::vector<glm::mat4> GlobalNodeMatrices;
+    std::vector<BoneInspectorNodeInfo> Nodes;
     std::vector<BoneInspectorBoneInfo> Bones;
+    std::vector<BoneInspectorBindingInfo> InverseBindBindings;
+    BoneInspectorHierarchyDiagnostics Diagnostics;
 };
 
 class BoneInspector
 {
 public:
-    BoneInspectorResult Inspect(const Model& model) const
+    BoneInspectorResult Inspect(const Model& model)
     {
         BoneInspectorResult result;
+        m_MeshCount = model.Meshes.size();
         result.NodeCount = model.NodeTable.size();
         result.GlobalNodeMatrices.assign(model.NodeTable.size(), glm::mat4(1.0f));
-        BuildGlobalNodeMatrices(model, result.GlobalNodeMatrices);
+        BuildNodeHierarchy(model, result.Nodes, result.GlobalNodeMatrices, result.Diagnostics);
+        result.Diagnostics.DfsNodeCount = result.Nodes.size();
+        result.IntermediateNodeCount = CountIntermediateNodes(result.Nodes);
 
         if (!model.SkeletonData)
-            return result;
+        {
+            m_Result = std::move(result);
+            if (m_SelectedBoneIndex >= m_Result.Bones.size())
+                m_SelectedBoneIndex = KomaEngine::kInvalidModelNodeIndex;
+            return m_Result;
+        }
 
         result.HasSkeleton = true;
         result.BoneCount = model.SkeletonData->bones.size();
         result.Bones.reserve(result.BoneCount);
+
+        std::unordered_map<std::size_t, std::size_t> nodeToBone;
+        std::unordered_map<std::size_t, std::size_t> boneToNode;
+        std::unordered_set<std::size_t> ambiguousNodes;
+        for (std::size_t bi = 0; bi < result.BoneCount; ++bi)
+        {
+            const KomaEngine::Bone& bone = model.SkeletonData->bones[bi];
+            if (!IsValidNodeIndex(model, bone.modelNodeIndex) || bone.modelNodeIndex >= result.Nodes.size())
+            {
+                result.Diagnostics.InvalidBoneNodeIndexCount++;
+                result.Diagnostics.InvalidBoneNodeIndices.push_back(bi);
+                continue;
+            }
+            boneToNode[bi] = bone.modelNodeIndex;
+            const auto it = nodeToBone.find(bone.modelNodeIndex);
+            if (it != nodeToBone.end())
+            {
+                ambiguousNodes.insert(bone.modelNodeIndex);
+            }
+            else
+            {
+                nodeToBone[bone.modelNodeIndex] = bi;
+                result.Nodes[bone.modelNodeIndex].IsBone = true;
+                result.Nodes[bone.modelNodeIndex].BoneIndex = bi;
+                result.Nodes[bone.modelNodeIndex].ParentBoneIndex = bone.parentBoneIndex;
+                const BoneInspectorNodeInfo& nodeInfo = result.Nodes[bone.modelNodeIndex];
+                if (IsFiniteMatrix(bone.localBindTransform))
+                {
+                    result.Nodes[bone.modelNodeIndex].BindLocalTransform = bone.localBindTransform;
+                    result.Nodes[bone.modelNodeIndex].HasBindLocalTransform = true;
+                    result.Nodes[bone.modelNodeIndex].BindLocalMatchesNodeLocal =
+                        nodeInfo.HasLocalTransform &&
+                        MatricesNearlyEqual(bone.localBindTransform, nodeInfo.LocalTransform);
+                }
+                else
+                {
+                    result.Diagnostics.InvalidBindTransformCount++;
+                    result.Diagnostics.InvalidBindTransformBoneIndices.push_back(bi);
+                }
+            }
+
+            if (bone.parentBoneIndex < 0)
+                continue;
+            const auto parentBi = static_cast<std::size_t>(bone.parentBoneIndex);
+            if (parentBi >= result.BoneCount)
+            {
+                result.Diagnostics.InvalidParentBoneIndexCount++;
+                result.Diagnostics.InvalidParentBoneIndices.push_back(bi);
+                continue;
+            }
+            const auto parentNodeIt = boneToNode.find(parentBi);
+            if (parentNodeIt == boneToNode.end() ||
+                !IsAncestorNode(result.Nodes, bone.modelNodeIndex, parentNodeIt->second))
+            {
+                result.Diagnostics.InconsistentParentChildCount++;
+                result.Diagnostics.InconsistentParentChildIndices.push_back(bi);
+            }
+            if (HasCircularBoneParent(*model.SkeletonData, bi))
+            {
+                result.Diagnostics.CircularBoneParentCount++;
+                result.Diagnostics.CircularBoneParentIndices.push_back(bi);
+            }
+        }
+
+        result.Diagnostics.AmbiguousBoneNodeIndices.assign(ambiguousNodes.begin(), ambiguousNodes.end());
+        result.Diagnostics.AmbiguousBoneNodeIndexCount = ambiguousNodes.size();
+        for (const std::size_t bi : result.Diagnostics.AmbiguousBoneNodeIndices)
+        {
+            result.Nodes[bi].IsBone = true;
+            result.Nodes[bi].BoneIndex = KomaEngine::kInvalidModelNodeIndex;
+            result.Nodes[bi].BindLocalTransform = glm::mat4(1.0f);
+            result.Nodes[bi].HasBindLocalTransform = false;
+            result.Nodes[bi].BindLocalMatchesNodeLocal = false;
+        }
 
         for (std::size_t bi = 0; bi < result.BoneCount; ++bi)
         {
@@ -64,16 +256,24 @@ public:
             info.Name = bone.name;
             info.NodeIndex = bone.modelNodeIndex;
             info.ParentBoneIndex = bone.parentBoneIndex;
-
-            info.HasValidNodeIndex = IsValidNodeIndex(model, bone.modelNodeIndex);
+            info.HasValidNodeIndex = IsValidNodeIndex(model, bone.modelNodeIndex) && bone.modelNodeIndex < result.GlobalNodeMatrices.size();
             info.HasValidParentIndex = bone.parentBoneIndex < 0 || static_cast<std::size_t>(bone.parentBoneIndex) < result.BoneCount;
+            if (info.HasValidParentIndex && bone.parentBoneIndex >= 0)
+                info.ParentBoneName = model.SkeletonData->bones[static_cast<std::size_t>(bone.parentBoneIndex)].name;
             if (!info.HasValidParentIndex)
                 result.InvalidParentIndexCount++;
 
-            if (info.HasValidNodeIndex)
+            if (info.HasValidNodeIndex && bone.modelNodeIndex < result.Nodes.size())
             {
-                const ModelNode& node = *model.NodeTable[bone.modelNodeIndex];
-                info.LocalTransform = node.LocalTransform;
+                const std::size_t parentNode = result.Nodes[bone.modelNodeIndex].ParentNodeIndex;
+                if (parentNode < result.Nodes.size())
+                {
+                    info.ImmediateParentNodeIndex = parentNode;
+                    const auto nodeBone = nodeToBone.find(parentNode);
+                    if (nodeBone != nodeToBone.end() && !ambiguousNodes.count(parentNode))
+                        info.ImmediateParentBoneIndex = static_cast<int>(nodeBone->second);
+                }
+                info.LocalTransform = model.NodeTable[bone.modelNodeIndex]->LocalTransform;
                 info.GlobalTransform = result.GlobalNodeMatrices[bone.modelNodeIndex];
             }
             else
@@ -99,11 +299,7 @@ public:
             const float scaleZ = glm::length(columnZ);
             if (scaleX > 1e-8f && scaleY > 1e-8f && scaleZ > 1e-8f)
             {
-                const glm::mat3 basis(
-                    columnX / scaleX,
-                    columnY / scaleY,
-                    columnZ / scaleZ
-                );
+                const glm::mat3 basis(columnX / scaleX, columnY / scaleY, columnZ / scaleZ);
                 info.GlobalScale = glm::vec3(scaleX, scaleY, scaleZ);
                 info.GlobalRotation = glm::normalize(glm::quat(basis));
             }
@@ -115,10 +311,186 @@ public:
         {
             const int parent = result.Bones[bi].ParentBoneIndex;
             if (parent >= 0 && static_cast<std::size_t>(parent) < result.Bones.size())
+            {
                 result.Bones[static_cast<std::size_t>(parent)].ChildBoneIndices.push_back(bi);
+                result.Bones[static_cast<std::size_t>(parent)].ChildBoneNames.push_back(result.Bones[bi].Name);
+            }
         }
 
+        for (std::size_t meshIndex = 0; meshIndex < model.Meshes.size(); ++meshIndex)
+        {
+            const ModelMesh& mesh = model.Meshes[meshIndex];
+            for (std::size_t bindingIndex = 0; bindingIndex < mesh.BoneBindings.size(); ++bindingIndex)
+            {
+                const KomaEngine::BoneBinding& binding = mesh.BoneBindings[bindingIndex];
+                if (binding.skeletonBoneIndex >= result.BoneCount)
+                {
+                    result.Diagnostics.InvalidBoneBindingCount++;
+                    result.Diagnostics.InvalidBoneBindingIndices.emplace_back(meshIndex, binding.skeletonBoneIndex);
+                    continue;
+                }
+
+                BoneInspectorBindingInfo info;
+                info.MeshIndex = meshIndex;
+                info.SkeletonBoneIndex = binding.skeletonBoneIndex;
+                info.BindingIndexInMesh = bindingIndex;
+                info.InverseBindMatrix = binding.inverseBindMatrix;
+                info.HasInverseBindMatrix = IsFiniteMatrix(binding.inverseBindMatrix);
+                if (!info.HasInverseBindMatrix)
+                {
+                    result.Diagnostics.NonFiniteInverseBindCount++;
+                    result.Diagnostics.NonFiniteInverseBindIndices.emplace_back(meshIndex, binding.skeletonBoneIndex);
+                }
+                result.InverseBindBindings.push_back(std::move(info));
+            }
+        }
+
+        result.IntermediateNodeCount = CountIntermediateNodes(result.Nodes);
+        m_Result = std::move(result);
+        if (m_SelectedBoneIndex >= m_Result.Bones.size())
+            m_SelectedBoneIndex = KomaEngine::kInvalidModelNodeIndex;
+        return m_Result;
+    }
+
+    bool SelectBone(std::size_t boneIndex)
+    {
+        if (boneIndex >= m_Result.Bones.size())
+            return false;
+        m_SelectedBoneIndex = boneIndex;
+        return true;
+    }
+
+    bool SelectBoneByName(const std::string& name)
+    {
+        for (std::size_t bi = 0; bi < m_Result.Bones.size(); ++bi)
+        {
+            if (m_Result.Bones[bi].Name == name)
+            {
+                m_SelectedBoneIndex = bi;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    bool CycleSelection(int direction)
+    {
+        if (m_Result.Bones.empty())
+            return false;
+        if (m_SelectedBoneIndex >= m_Result.Bones.size())
+        {
+            m_SelectedBoneIndex = direction < 0 ? m_Result.Bones.size() - 1 : 0;
+            return true;
+        }
+        const long long current = static_cast<long long>(m_SelectedBoneIndex);
+        const long long count = static_cast<long long>(m_Result.Bones.size());
+        const long long next = (current + (direction < 0 ? -1 : 1) + count) % count;
+        m_SelectedBoneIndex = static_cast<std::size_t>(next);
+        return true;
+    }
+
+    void ClearSelection()
+    {
+        m_SelectedBoneIndex = KomaEngine::kInvalidModelNodeIndex;
+    }
+
+    const BoneInspectorBoneInfo* GetSelectedBone() const
+    {
+        return HasSelection() ? &m_Result.Bones[m_SelectedBoneIndex] : nullptr;
+    }
+
+    std::size_t GetSelectedBoneIndex() const { return m_SelectedBoneIndex; }
+
+    bool HasSelection() const
+    {
+        return m_SelectedBoneIndex < m_Result.Bones.size();
+    }
+
+    const BoneInspectorResult& GetResult() const { return m_Result; }
+
+    const std::vector<BoneInspectorNodeInfo>& GetNodes() const { return m_Result.Nodes; }
+
+    std::size_t GetNodeCount() const { return m_Result.Nodes.size(); }
+
+    const BoneInspectorNodeInfo* GetNode(std::size_t nodeIndex) const
+    {
+        return nodeIndex < m_Result.Nodes.size() ? &m_Result.Nodes[nodeIndex] : nullptr;
+    }
+
+    bool GetNode(std::size_t nodeIndex, BoneInspectorNodeInfo& out) const
+    {
+        const BoneInspectorNodeInfo* node = GetNode(nodeIndex);
+        if (node == nullptr)
+            return false;
+        out = *node;
+        return true;
+    }
+
+    BoneInspectorBindingQueryResult GetBindingsForMesh(std::size_t meshIndex) const
+    {
+        BoneInspectorBindingQueryResult result;
+        if (meshIndex >= m_MeshCount)
+        {
+            result.Status = BoneInspectorBindingQueryStatus::InvalidMeshIndex;
+            return result;
+        }
+        for (const BoneInspectorBindingInfo& binding : m_Result.InverseBindBindings)
+            if (binding.MeshIndex == meshIndex)
+                result.Bindings.push_back(binding);
         return result;
+    }
+
+    BoneInspectorBindingQueryResult GetBindingsForSkeletonBone(std::size_t skeletonBoneIndex) const
+    {
+        BoneInspectorBindingQueryResult result;
+        if (!m_Result.HasSkeleton || skeletonBoneIndex >= m_Result.BoneCount)
+        {
+            result.Status = BoneInspectorBindingQueryStatus::InvalidBoneIndex;
+            return result;
+        }
+        for (const BoneInspectorBindingInfo& binding : m_Result.InverseBindBindings)
+            if (binding.SkeletonBoneIndex == skeletonBoneIndex)
+                result.Bindings.push_back(binding);
+        return result;
+    }
+
+    BoneInspectorBindingQueryResult GetBindingsForMeshAndBone(
+        std::size_t meshIndex,
+        std::size_t skeletonBoneIndex) const
+    {
+        BoneInspectorBindingQueryResult result;
+        if (meshIndex >= m_MeshCount)
+        {
+            result.Status = BoneInspectorBindingQueryStatus::InvalidMeshIndex;
+            return result;
+        }
+        if (!m_Result.HasSkeleton || skeletonBoneIndex >= m_Result.BoneCount)
+        {
+            result.Status = BoneInspectorBindingQueryStatus::InvalidBoneIndex;
+            return result;
+        }
+        for (const BoneInspectorBindingInfo& binding : m_Result.InverseBindBindings)
+            if (binding.MeshIndex == meshIndex && binding.SkeletonBoneIndex == skeletonBoneIndex)
+                result.Bindings.push_back(binding);
+        return result;
+    }
+
+    bool GetInverseBindMatrix(
+        std::size_t meshIndex,
+        std::size_t skeletonBoneIndex,
+        glm::mat4& out) const
+    {
+        const BoneInspectorBindingQueryResult query = GetBindingsForMeshAndBone(meshIndex, skeletonBoneIndex);
+        if (!query.IsValidQuery())
+            return false;
+        for (const BoneInspectorBindingInfo& binding : query.Bindings)
+        {
+            if (!binding.HasInverseBindMatrix)
+                continue;
+            out = binding.InverseBindMatrix;
+            return true;
+        }
+        return false;
     }
 
 private:
@@ -130,6 +502,59 @@ private:
         return true;
     }
 
+    static bool MatricesNearlyEqual(const glm::mat4& a, const glm::mat4& b, float eps = 1e-5f)
+    {
+        for (int c = 0; c < 4; ++c)
+            for (int r = 0; r < 4; ++r)
+                if (std::fabs(a[c][r] - b[c][r]) > eps) return false;
+        return true;
+    }
+
+    static std::size_t CountIntermediateNodes(const std::vector<BoneInspectorNodeInfo>& nodes)
+    {
+        std::size_t count = 0;
+        for (const BoneInspectorNodeInfo& node : nodes)
+            if (!node.IsBone) count++;
+        return count;
+    }
+
+    static bool IsAncestorNode(
+        const std::vector<BoneInspectorNodeInfo>& nodes,
+        std::size_t nodeIndex,
+        std::size_t ancestorIndex
+    )
+    {
+        if (ancestorIndex == KomaEngine::kInvalidModelNodeIndex || ancestorIndex >= nodes.size())
+            return false;
+        std::size_t current = nodeIndex;
+        std::size_t guard = 0;
+        while (current < nodes.size() && guard++ <= nodes.size())
+        {
+            current = nodes[current].ParentNodeIndex;
+            if (current == ancestorIndex)
+                return true;
+            if (current == KomaEngine::kInvalidModelNodeIndex)
+                break;
+        }
+        return false;
+    }
+
+    static bool HasCircularBoneParent(const KomaEngine::Skeleton& skeleton, std::size_t boneIndex)
+    {
+        std::unordered_set<std::size_t> visited;
+        std::size_t current = boneIndex;
+        while (current < skeleton.bones.size() && visited.insert(current).second)
+        {
+            const int parent = skeleton.bones[current].parentBoneIndex;
+            if (parent < 0)
+                return false;
+            current = static_cast<std::size_t>(parent);
+            if (current >= skeleton.bones.size())
+                return false;
+        }
+        return true;
+    }
+
     static bool IsValidNodeIndex(const Model& model, std::size_t index)
     {
         return index != KomaEngine::kInvalidModelNodeIndex &&
@@ -137,19 +562,93 @@ private:
                model.NodeTable[index] != nullptr;
     }
 
-    static void BuildGlobalNodeMatrices(const Model& model, std::vector<glm::mat4>& out)
+    static void BuildNodeHierarchy(
+        const Model& model,
+        std::vector<BoneInspectorNodeInfo>& nodes,
+        std::vector<glm::mat4>& globalMatrices,
+        BoneInspectorHierarchyDiagnostics& diagnostics
+    )
     {
-        std::size_t index = 0;
-        std::function<void(const ModelNode&, const glm::mat4&)> visit = [&](const ModelNode& node, const glm::mat4& parentGlobal) {
-            const glm::mat4 global = parentGlobal * node.LocalTransform;
-            if (index < out.size())
+        nodes.clear();
+        nodes.reserve(model.NodeTable.size());
+        bool orderMatches = model.NodeTable.size() == CountModelNodes(model.RootNode);
+
+        std::function<std::size_t(const ModelNode&, std::size_t, std::size_t, const glm::mat4&)> visit =
+            [&](const ModelNode& node, std::size_t depth, std::size_t parentIndex, const glm::mat4& parentGlobal) -> std::size_t {
+                const std::size_t current = nodes.size();
+                BoneInspectorNodeInfo info;
+                info.NodeIndex = current;
+                info.NodeName = node.Name;
+                info.Depth = depth;
+                info.ParentNodeIndex = parentIndex;
+                info.LocalTransform = node.LocalTransform;
+                info.HasLocalTransform = IsFiniteMatrix(node.LocalTransform);
+
+                const glm::mat4 global = parentGlobal * node.LocalTransform;
+                info.GlobalTransform = global;
+                info.HasGlobalTransform = IsFiniteMatrix(global);
+                if (!info.HasLocalTransform || !info.HasGlobalTransform)
+                {
+                    diagnostics.InvalidNodeTransformCount++;
+                    diagnostics.InvalidNodeTransformIndices.push_back(current);
+                    info.LocalTransform = glm::mat4(1.0f);
+                    info.GlobalTransform = glm::mat4(1.0f);
+                }
+                nodes.push_back(info);
+
+                if (current < globalMatrices.size())
+                    globalMatrices[current] = global;
+                if (current >= model.NodeTable.size())
+                {
+                    orderMatches = false;
+                }
+                else if (model.NodeTable[current] == nullptr)
+                {
+                    diagnostics.InvalidNodeTableEntryCount++;
+                    orderMatches = false;
+                }
+                else if (model.NodeTable[current]->Name != node.Name ||
+                         !MatricesNearlyEqual(model.NodeTable[current]->LocalTransform, node.LocalTransform))
+                {
+                    orderMatches = false;
+                }
+
+                for (const ModelNode& child : node.Children)
+                {
+                    const std::size_t childIndex = visit(child, depth + 1, current, global);
+                    if (current < nodes.size())
+                        nodes[current].ChildNodeIndices.push_back(childIndex);
+                }
+                return current;
+            };
+
+        visit(model.RootNode, 0, KomaEngine::kInvalidModelNodeIndex, glm::mat4(1.0f));
+        for (std::size_t i = 0; i < nodes.size(); ++i)
+        {
+            const std::size_t parent = nodes[i].ParentNodeIndex;
+            if (parent == KomaEngine::kInvalidModelNodeIndex)
+                continue;
+            if (parent >= nodes.size() ||
+                std::find(nodes[parent].ChildNodeIndices.begin(),
+                          nodes[parent].ChildNodeIndices.end(), i) == nodes[parent].ChildNodeIndices.end())
             {
-                out[index] = global;
-                index++;
+                diagnostics.InvalidNodeRelationshipCount++;
+                diagnostics.InvalidNodeRelationshipIndices.push_back(i);
             }
-            for (const ModelNode& child : node.Children)
-                visit(child, global);
-        };
-        visit(model.RootNode, glm::mat4(1.0f));
+        }
+        diagnostics.DfsOrderMatchesNodeTable = orderMatches;
+        diagnostics.RootNodeCountMatchesNodeTable = model.NodeTable.size() == nodes.size();
     }
+
+    static std::size_t CountModelNodes(const ModelNode& node)
+    {
+        std::size_t count = 1;
+        for (const ModelNode& child : node.Children)
+            count += CountModelNodes(child);
+        return count;
+    }
+
+    BoneInspectorResult m_Result;
+    std::size_t m_SelectedBoneIndex = KomaEngine::kInvalidModelNodeIndex;
+    std::size_t m_MeshCount = 0;
 };

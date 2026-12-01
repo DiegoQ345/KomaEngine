@@ -1,6 +1,10 @@
 #include "Application.hpp"
 
+#include "Animation/AnimationArtisticParameters.hpp"
+#include "Animation/AnimationCurve.hpp"
+#include "Animation/AnticipationModifier.hpp"
 #include "Animation/BoneInspector.hpp"
+#include "Animation/Pose.hpp"
 #include "Assets/AssetManager.hpp"
 #include "Assets/Import/ModelImporter.hpp"
 #include "Core/AssetPaths.hpp"
@@ -19,6 +23,7 @@
 #include "Renderer/OpenGL/ModelRenderer.hpp"
 #include "Renderer/OpenGL/Renderer.hpp"
 #include "Renderer/OpenGL/ShadowMap.hpp"
+#include "Renderer/OpenGL/SkinningMatrices.hpp"
 #include "Renderer/OpenGL/Skybox.hpp"
 #include "Renderer/OpenGL/Texture2D.hpp"
 
@@ -358,7 +363,9 @@ void Application::Run()
         " invalidParentIndices=" + std::to_string(boneInspection.InvalidParentIndexCount));
 
     DebugLineRenderer boneDebugLines;
+    DebugLineRenderer boneSelectionLines;
     bool boneDebugReady = boneDebugLines.Initialize();
+    bool boneSelectionReady = boneDebugReady && boneSelectionLines.Initialize();
     bool boneInspectorEnabled = false;
     bool showBoneMarkers = true;
     bool showBoneConnections = true;
@@ -369,6 +376,7 @@ void Application::Run()
     std::size_t connectionCount = 0;
     std::size_t axisStart = 0;
     std::size_t axisCount = 0;
+    std::size_t selectionCount = 0;
 
     if (boneDebugReady)
     {
@@ -433,6 +441,218 @@ void Application::Run()
             " axes=" + std::to_string(axisCount / 2));
         Logger::Info("Bone inspector controls: F1 enable, F2 markers, F3 connections, F4 axes");
     }
+
+    auto boneVecToString = [](const glm::vec3& value) {
+        return "(" + std::to_string(value.x) + "," + std::to_string(value.y) + "," + std::to_string(value.z) + ")";
+    };
+    auto boneQuatToString = [](const glm::quat& value) {
+        return "(" + std::to_string(value.w) + "," + std::to_string(value.x) + "," +
+               std::to_string(value.y) + "," + std::to_string(value.z) + ")";
+    };
+    auto boneMatToString = [](const glm::mat4& value) {
+        std::string out;
+        for (int r = 0; r < 4; ++r)
+        {
+            out += "[" + std::to_string(value[0][r]) + "," + std::to_string(value[1][r]) + "," +
+                   std::to_string(value[2][r]) + "," + std::to_string(value[3][r]) + "]";
+            if (r < 3) out += " ";
+        }
+        return out;
+    };
+
+    auto logSelectedBone = [&]() {
+        const BoneInspectorBoneInfo* selected = boneInspector.GetSelectedBone();
+        if (selected == nullptr)
+        {
+            Logger::Info("Bone selected: none");
+            return;
+        }
+        Logger::Info("Bone selected: index=" + std::to_string(selected->BoneIndex) +
+            " name='" + selected->Name + "'");
+    };
+
+    auto logSelectedBoneDetails = [&]() {
+        const BoneInspectorBoneInfo* selected = boneInspector.GetSelectedBone();
+        if (selected == nullptr)
+        {
+            Logger::Info("Bone details: none selected");
+            return;
+        }
+        std::string children;
+        for (std::size_t ci = 0; ci < selected->ChildBoneIndices.size(); ++ci)
+        {
+            children += " " + std::to_string(selected->ChildBoneIndices[ci]) + ":'" +
+                        (ci < selected->ChildBoneNames.size() ? selected->ChildBoneNames[ci] : "?") + "'";
+        }
+        const std::string parentName = selected->HasValidParentIndex && selected->ParentBoneIndex >= 0 &&
+            static_cast<std::size_t>(selected->ParentBoneIndex) < boneInspection.Bones.size()
+            ? boneInspection.Bones[static_cast<std::size_t>(selected->ParentBoneIndex)].Name
+            : "(none)";
+        Logger::Info("Bone details: index=" + std::to_string(selected->BoneIndex) +
+            " name='" + selected->Name + "'" +
+            " nodeIndex=" + std::to_string(selected->NodeIndex) +
+            " parentBoneIndex=" + std::to_string(selected->ParentBoneIndex) +
+            " parentName='" + parentName + "'" +
+            " immediateParentNodeIndex=" + std::to_string(selected->ImmediateParentNodeIndex) +
+            " immediateParentBoneIndex=" + std::to_string(selected->ImmediateParentBoneIndex) +
+            " children=" + std::to_string(selected->ChildBoneIndices.size()) + ":" + children +
+            " globalPosition=" + boneVecToString(selected->GlobalPosition) +
+            " globalRotation=" + boneQuatToString(selected->GlobalRotation) +
+            " globalScale=" + boneVecToString(selected->GlobalScale));
+        Logger::Info("Bone details localTransform=" + boneMatToString(selected->LocalTransform));
+        Logger::Info("Bone details globalTransform=" + boneMatToString(selected->GlobalTransform));
+    };
+
+    auto rebuildSelectionLines = [&]() {
+        selectionCount = 0;
+        if (!boneSelectionReady)
+            return;
+        boneSelectionLines.Begin();
+        const BoneInspectorBoneInfo* selected = boneInspector.GetSelectedBone();
+        if (selected != nullptr)
+        {
+            const glm::mat4 rootMatrix = scene.GetWorldMatrix(characterInst);
+            const glm::vec3 selectedColor{1.0f, 0.2f, 0.1f};
+            const glm::vec3 parentColor{0.2f, 0.7f, 1.0f};
+            const glm::vec3 childColor{0.2f, 1.0f, 0.4f};
+            const float markerHalfSize = 0.035f;
+            auto addMarker = [&](const BoneInspectorBoneInfo& bone, const glm::vec3& color, float size) {
+                if (!bone.HasValidNodeIndex || !bone.HasFiniteTransform)
+                    return;
+                const glm::vec3 p = glm::vec3(rootMatrix * bone.GlobalTransform[3]);
+                boneSelectionLines.AddLine(p - glm::vec3(size, 0.0f, 0.0f), p + glm::vec3(size, 0.0f, 0.0f), color);
+                boneSelectionLines.AddLine(p - glm::vec3(0.0f, size, 0.0f), p + glm::vec3(0.0f, size, 0.0f), color);
+                boneSelectionLines.AddLine(p - glm::vec3(0.0f, 0.0f, size), p + glm::vec3(0.0f, 0.0f, size), color);
+            };
+            addMarker(*selected, selectedColor, markerHalfSize);
+            if (selected->HasValidParentIndex && selected->ParentBoneIndex >= 0 &&
+                static_cast<std::size_t>(selected->ParentBoneIndex) < boneInspection.Bones.size())
+            {
+                const BoneInspectorBoneInfo& parent = boneInspection.Bones[static_cast<std::size_t>(selected->ParentBoneIndex)];
+                addMarker(parent, parentColor, markerHalfSize * 0.8f);
+                if (parent.HasValidNodeIndex && parent.HasFiniteTransform)
+                {
+                    const glm::vec3 from = glm::vec3(rootMatrix * parent.GlobalTransform[3]);
+                    const glm::vec3 to = glm::vec3(rootMatrix * selected->GlobalTransform[3]);
+                    boneSelectionLines.AddLine(from, to, parentColor);
+                }
+            }
+            for (std::size_t childIndex : selected->ChildBoneIndices)
+            {
+                if (childIndex >= boneInspection.Bones.size())
+                    continue;
+                const BoneInspectorBoneInfo& child = boneInspection.Bones[childIndex];
+                addMarker(child, childColor, markerHalfSize * 0.7f);
+                if (child.HasValidNodeIndex && child.HasFiniteTransform)
+                {
+                    const glm::vec3 from = glm::vec3(rootMatrix * selected->GlobalTransform[3]);
+                    const glm::vec3 to = glm::vec3(rootMatrix * child.GlobalTransform[3]);
+                    boneSelectionLines.AddLine(from, to, childColor);
+                }
+            }
+        }
+        boneSelectionLines.End();
+        selectionCount = boneSelectionLines.GetVertexCount();
+    };
+
+    const KomaEngine::Skeleton* anticipationSkeleton = characterModel->SkeletonData.get();
+    Pose referencePose;
+    std::vector<glm::mat4> originalNodeTransforms;
+    AnimationCurve anticipationCurve;
+    AnimationArtisticParameters anticipationParameters;
+    AnticipationModifier anticipationModifier;
+    bool anticipationReady = false;
+    bool anticipationEnabled = false;
+    bool anticipationStateChanged = true;
+    float anticipationTime = 1.0f;
+    float anticipationIntensity = 1.0f;
+
+    auto logAnticipationState = [&]() {
+        Logger::Info("Anticipation state: enabled=" + std::string(anticipationEnabled ? "yes" : "no") +
+            " time=" + std::to_string(anticipationTime) +
+            " intensity=" + std::to_string(anticipationIntensity));
+    };
+
+    auto rebuildAnticipation = [&]() {
+        if (!anticipationReady || anticipationSkeleton == nullptr)
+            return;
+
+        std::vector<glm::mat4> nodeTransforms = originalNodeTransforms;
+        Pose evaluatedPose;
+        if (anticipationEnabled && anticipationIntensity > 0.0f)
+        {
+            anticipationParameters.SetAnticipation(anticipationIntensity);
+            if (!anticipationModifier.Evaluate(
+                    *anticipationSkeleton,
+                    referencePose,
+                    anticipationCurve,
+                    anticipationParameters,
+                    static_cast<double>(anticipationTime),
+                    evaluatedPose))
+            {
+                Logger::Error("Anticipation: failed to evaluate modified pose");
+                return;
+            }
+            evaluatedPose.ApplyTo(nodeTransforms);
+        }
+        else
+        {
+            referencePose.ApplyTo(nodeTransforms);
+        }
+
+        const SkinningBuildResult result = BuildSkinningData(*characterModel, nodeTransforms);
+        if (!characterRenderer.UpdateSkinningData(result))
+            Logger::Error("Anticipation: failed to update skinning palettes");
+    };
+
+    if (anticipationSkeleton != nullptr && referencePose.CaptureBindPose(*anticipationSkeleton))
+    {
+        originalNodeTransforms.resize(characterModel->NodeTable.size(), glm::mat4(1.0f));
+        for (std::size_t ni = 0; ni < characterModel->NodeTable.size(); ++ni)
+        {
+            if (characterModel->NodeTable[ni] != nullptr)
+                originalNodeTransforms[ni] = characterModel->NodeTable[ni]->LocalTransform;
+        }
+
+        auto findBoneIndex = [&](const char* name) -> std::size_t {
+            const auto it = anticipationSkeleton->nameToIndex.find(name);
+            return it == anticipationSkeleton->nameToIndex.end() ? KomaEngine::kInvalidModelNodeIndex : it->second;
+        };
+
+        const std::size_t upperArm = findBoneIndex("Bip001 L UpperArm");
+        const std::size_t forearm = findBoneIndex("Bip001 L Forearm");
+        const std::size_t hand = findBoneIndex("Bip001 L Hand");
+        if (upperArm != KomaEngine::kInvalidModelNodeIndex &&
+            forearm != KomaEngine::kInvalidModelNodeIndex &&
+            hand != KomaEngine::kInvalidModelNodeIndex)
+        {
+            anticipationCurve.SetPoints({{0.0, 0.0f}, {0.5, 0.5f}, {1.0, 1.0f}});
+            const glm::quat identity{1.0f, 0.0f, 0.0f, 0.0f};
+            AnticipationOffset upperOffset;
+            upperOffset.BoneIndex = upperArm;
+            upperOffset.TranslationOffset = glm::vec3(0.0f, 0.0f, -0.35f);
+            upperOffset.RotationOffset = identity;
+            AnticipationOffset forearmOffset;
+            forearmOffset.BoneIndex = forearm;
+            forearmOffset.TranslationOffset = glm::vec3(0.0f, 0.0f, -0.20f);
+            forearmOffset.RotationOffset = identity;
+            AnticipationOffset handOffset;
+            handOffset.BoneIndex = hand;
+            handOffset.TranslationOffset = glm::vec3(0.0f, -0.15f, 0.0f);
+            handOffset.RotationOffset = identity;
+            anticipationReady = anticipationModifier.SetOffset(upperOffset) &&
+                anticipationModifier.SetOffset(forearmOffset) &&
+                anticipationModifier.SetOffset(handOffset);
+        }
+    }
+
+    rebuildAnticipation();
+    if (anticipationReady)
+        Logger::Info("Anticipation controls: F5 toggle, F6 time 0/0.5/1, F7 intensity 0/1/2, F9 restore");
+    else
+        Logger::Warning("Anticipation: required arm bones not found; diagnostic disabled");
+    logAnticipationState();
+    anticipationStateChanged = false;
 
     Input input(window.GetHandle());
     CameraController cameraController(camera, input, window);
@@ -522,6 +742,82 @@ void Application::Run()
         prevF2 = nowF2;
         prevF3 = nowF3;
         prevF4 = nowF4;
+
+        static bool prevF5 = false;
+        static bool prevF6 = false;
+        static bool prevF7 = false;
+        static bool prevF9 = false;
+        const bool nowF5 = input.IsKeyPressed(Key::F5);
+        const bool nowF6 = input.IsKeyPressed(Key::F6);
+        const bool nowF7 = input.IsKeyPressed(Key::F7);
+        const bool nowF9 = input.IsKeyPressed(Key::F9);
+        if (nowF5 && !prevF5 && anticipationReady)
+        {
+            anticipationEnabled = !anticipationEnabled;
+            anticipationStateChanged = true;
+        }
+        if (nowF6 && !prevF6)
+        {
+            if (std::fabs(anticipationTime - 0.0f) < 0.001f) anticipationTime = 0.5f;
+            else if (std::fabs(anticipationTime - 0.5f) < 0.001f) anticipationTime = 1.0f;
+            else anticipationTime = 0.0f;
+            anticipationStateChanged = true;
+        }
+        if (nowF7 && !prevF7)
+        {
+            if (std::fabs(anticipationIntensity - 0.0f) < 0.001f) anticipationIntensity = 1.0f;
+            else if (std::fabs(anticipationIntensity - 1.0f) < 0.001f) anticipationIntensity = 2.0f;
+            else anticipationIntensity = 0.0f;
+            anticipationParameters.SetAnticipation(anticipationIntensity);
+            anticipationStateChanged = true;
+        }
+        if (nowF9 && !prevF9)
+        {
+            anticipationEnabled = false;
+            anticipationTime = 1.0f;
+            anticipationIntensity = 1.0f;
+            anticipationParameters.SetAnticipation(anticipationIntensity);
+            anticipationStateChanged = true;
+        }
+        prevF5 = nowF5;
+        prevF6 = nowF6;
+        prevF7 = nowF7;
+        prevF9 = nowF9;
+
+        static bool prevF10 = false;
+        static bool prevF11 = false;
+        static bool prevF12 = false;
+        const bool nowF10 = input.IsKeyPressed(Key::F10);
+        const bool nowF11 = input.IsKeyPressed(Key::F11);
+        const bool nowF12 = input.IsKeyPressed(Key::F12);
+        if (nowF10 && !prevF10)
+        {
+            if (boneInspector.CycleSelection(-1))
+            {
+                logSelectedBone();
+                rebuildSelectionLines();
+            }
+        }
+        if (nowF11 && !prevF11)
+        {
+            if (boneInspector.CycleSelection(1))
+            {
+                logSelectedBone();
+                rebuildSelectionLines();
+            }
+        }
+        if (nowF12 && !prevF12)
+            logSelectedBoneDetails();
+        prevF10 = nowF10;
+        prevF11 = nowF11;
+        prevF12 = nowF12;
+
+        if (anticipationStateChanged)
+        {
+            rebuildAnticipation();
+            logAnticipationState();
+            anticipationStateChanged = false;
+        }
 
         Update(deltaTime);
 
@@ -668,6 +964,8 @@ void Application::Run()
                 boneDebugLines.DrawRange(viewProjection, connectionStart, connectionCount);
             if (showBoneAxes)
                 boneDebugLines.DrawRange(viewProjection, axisStart, axisCount);
+            if (selectionCount > 0)
+                boneSelectionLines.DrawRange(viewProjection, 0, selectionCount);
         }
 
         window.SwapBuffers();

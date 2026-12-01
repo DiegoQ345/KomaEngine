@@ -51,3 +51,8 @@ prompt.md
 # Modelo externo de gran tamano (no versionar)
 Assets/Models/Yanagi/
 Assets/Structures/
+
+.opencode/
+graphify-out/
+raw/
+.graphify/

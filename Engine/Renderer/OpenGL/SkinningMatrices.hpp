@@ -31,3 +31,8 @@ struct SkinningBuildResult
 // Compute global node matrices and skin palettes for the current node local transforms (bind/default pose as stored).
 // Does not apply external rootTransform (ModelRenderer rootTransform) to these matrices.
 SkinningBuildResult BuildSkinningData(const Model& model);
+
+SkinningBuildResult BuildSkinningData(
+    const Model& model,
+    const std::vector<glm::mat4>& nodeLocalTransforms
+);

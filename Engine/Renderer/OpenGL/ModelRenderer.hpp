@@ -28,6 +28,7 @@ public:
 
     void Draw(const glm::mat4& worldTransform, Renderer& renderer) const;
     void DrawDepth(const glm::mat4& worldTransform, const Shader& shader, Renderer& renderer) const;
+    bool UpdateSkinningData(const SkinningBuildResult& result);
 
     const std::shared_ptr<const Model>& GetModel() const { return m_Model; }
     const std::vector<std::shared_ptr<Material>>& GetMaterials() const { return m_Materials; }

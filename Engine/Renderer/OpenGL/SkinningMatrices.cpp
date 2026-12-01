@@ -20,40 +20,53 @@ namespace
     }
 }
 
-SkinningBuildResult BuildSkinningData(const Model& model)
+namespace
 {
-    SkinningBuildResult res;
-    if (model.NodeTable.empty())
+    SkinningBuildResult BuildSkinningDataInternal(
+        const Model& model,
+        const std::vector<glm::mat4>* nodeLocalTransforms
+    )
     {
-        Logger::Warning("BuildSkinningData: NodeTable is empty");
-        return res;
-    }
-    res.globalNodeMatrices.assign(model.NodeTable.size(), glm::mat4(1.0f));
-
-    // DFS from RootNode: assign globalNodeMatrices by walking the same structure as ModelNode tree
-    // Build index map from node pointer not stored; easier: walk RootNode and also we need mapping by ModelNode index.
-    // ModelImporter fills NodeTable in traversal order and sets aiNodeToModelIndex; but here we have NodeTable.
-    // Alternative: traverse RootNode and when we visit, the NodeTable entry was pushed in order? In ModelImporter:
-    // they push nullptr placeholder, set aiNodeToModelIndex[node] = thisModelIndex, then later set NodeTable[thisModelIndex]=shared_ptr(result).
-    // So NodeTable[i] corresponds to the i-th node created in DFS order. But we don't have parent links by index except via tree.
-    // Easier: re-traverse Model::RootNode tree and assign by matching? No easy way. Better: traverse by DFS and use a counter/index by the same order?
-    // Simpler: traverse the tree and fill by finding index via pointer? Store a map from ModelNode* to index.
-    const std::size_t totalNodes = model.NodeTable.size();
-    // DFS traversal in order: fill globalNodeMatrices by dfsIndex == NodeTable index (import assigns indices in this order)
-    res.globalNodeMatrices.assign(totalNodes, glm::mat4(1.0f));
-    std::size_t dfsIndex = 0;
-    std::function<void(const ModelNode&, const glm::mat4&)> dfsFill = [&](const ModelNode& node, const glm::mat4& parentGlobal)
-    {
-        const glm::mat4 g = parentGlobal * node.LocalTransform;
-        if (dfsIndex < res.globalNodeMatrices.size())
+        SkinningBuildResult res;
+        if (model.NodeTable.empty())
         {
+            Logger::Warning("BuildSkinningData: NodeTable is empty");
+            return res;
+        }
+        if (nodeLocalTransforms != nullptr)
+        {
+            if (nodeLocalTransforms->size() != model.NodeTable.size())
+            {
+                Logger::Error("BuildSkinningData: node local transform count does not match NodeTable");
+                return res;
+            }
+            for (const glm::mat4& transform : *nodeLocalTransforms)
+            {
+                if (!IsMatFinite(transform))
+                {
+                    Logger::Error("BuildSkinningData: non-finite node local transform");
+                    return res;
+                }
+            }
+        }
+
+        const std::size_t totalNodes = model.NodeTable.size();
+        res.globalNodeMatrices.assign(totalNodes, glm::mat4(1.0f));
+        std::size_t dfsIndex = 0;
+        std::function<void(const ModelNode&, const glm::mat4&)> dfsFill = [&](const ModelNode& node, const glm::mat4& parentGlobal)
+        {
+            if (dfsIndex >= res.globalNodeMatrices.size())
+                return;
+            const glm::mat4& local = nodeLocalTransforms != nullptr
+                ? (*nodeLocalTransforms)[dfsIndex]
+                : node.LocalTransform;
+            const glm::mat4 g = parentGlobal * local;
             res.globalNodeMatrices[dfsIndex] = g;
             dfsIndex++;
-        }
-        for (const auto& child : node.Children)
-            dfsFill(child, g);
-    };
-    dfsFill(model.RootNode, glm::mat4(1.0f));
+            for (const auto& child : node.Children)
+                dfsFill(child, g);
+        };
+        dfsFill(model.RootNode, glm::mat4(1.0f));
 
     // bones
     if (model.SkeletonData)
@@ -107,4 +120,18 @@ SkinningBuildResult BuildSkinningData(const Model& model)
     }
 
     return res;
+    }
+}
+
+SkinningBuildResult BuildSkinningData(const Model& model)
+{
+    return BuildSkinningDataInternal(model, nullptr);
+}
+
+SkinningBuildResult BuildSkinningData(
+    const Model& model,
+    const std::vector<glm::mat4>& nodeLocalTransforms
+)
+{
+    return BuildSkinningDataInternal(model, &nodeLocalTransforms);
 }

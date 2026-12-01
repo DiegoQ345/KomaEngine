@@ -30,7 +30,14 @@ namespace
             case Key::F2:           return GLFW_KEY_F2;
             case Key::F3:           return GLFW_KEY_F3;
             case Key::F4:           return GLFW_KEY_F4;
+            case Key::F5:           return GLFW_KEY_F5;
+            case Key::F6:           return GLFW_KEY_F6;
+            case Key::F7:           return GLFW_KEY_F7;
             case Key::F8:           return GLFW_KEY_F8;
+            case Key::F9:           return GLFW_KEY_F9;
+            case Key::F10:          return GLFW_KEY_F10;
+            case Key::F11:          return GLFW_KEY_F11;
+            case Key::F12:          return GLFW_KEY_F12;
         }
 
         return GLFW_KEY_UNKNOWN;

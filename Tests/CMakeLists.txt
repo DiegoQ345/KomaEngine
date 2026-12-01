@@ -1,9 +1,19 @@
 ﻿# Tests del motor KomaEngine.
-# Todavia no hay pruebas implementadas ni frameworks de testing configurados.
-# Cuando se anadan pruebas, se activaran con:
-#   cmake -S . -B build -DKOMA_BUILD_TESTS=ON
+# Se activan con: cmake -S . -B build/tests -DKOMA_BUILD_TESTS=ON
 option(KOMA_BUILD_TESTS "Compilar las pruebas del motor" OFF)
 
 if(KOMA_BUILD_TESTS)
-    message(STATUS "KOMA_BUILD_TESTS=ON: aun no hay pruebas que compilar")
+    set(KOMA_TEST_TARGETS
+        bone_hierarchy_test
+        bone_inspector_test
+        bone_inspector_transforms_test
+    )
+
+    foreach(test_target IN LISTS KOMA_TEST_TARGETS)
+        add_executable(${test_target} ${test_target}.cpp)
+        target_link_libraries(${test_target} PRIVATE Engine)
+        target_include_directories(${test_target} PRIVATE
+            ${PROJECT_SOURCE_DIR}/Dependencies/GLAD/include
+        )
+    endforeach()
 endif()
