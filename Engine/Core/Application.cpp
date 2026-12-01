@@ -370,6 +370,9 @@ void Application::Run()
     bool showBoneMarkers = true;
     bool showBoneConnections = true;
     bool showBoneAxes = true;
+    bool showSelectedBoneAxes = true;
+    bool showSelectedBoneChildConnections = true;
+    const float selectedBoneAxisLength = 0.06f;
     std::size_t markerStart = 0;
     std::size_t markerCount = 0;
     std::size_t connectionStart = 0;
@@ -439,7 +442,7 @@ void Application::Run()
         Logger::Info("Bone inspector debug lines: markers=" + std::to_string(markerCount / 2) +
             " connections=" + std::to_string(connectionCount / 2) +
             " axes=" + std::to_string(axisCount / 2));
-        Logger::Info("Bone inspector controls: F1 enable, F2 markers, F3 connections, F4 axes");
+        Logger::Info("Bone inspector controls: F1 enable, F2 markers, F3 connections, F4 axes, F10 prev bone, F11 next bone, F12 bone details, G selected axes, H selected child connections");
     }
 
     auto boneVecToString = [](const glm::vec3& value) {
@@ -524,6 +527,7 @@ void Application::Run()
                 boneSelectionLines.AddLine(p - glm::vec3(0.0f, size, 0.0f), p + glm::vec3(0.0f, size, 0.0f), color);
                 boneSelectionLines.AddLine(p - glm::vec3(0.0f, 0.0f, size), p + glm::vec3(0.0f, 0.0f, size), color);
             };
+
             addMarker(*selected, selectedColor, markerHalfSize);
             if (selected->HasValidParentIndex && selected->ParentBoneIndex >= 0 &&
                 static_cast<std::size_t>(selected->ParentBoneIndex) < boneInspection.Bones.size())
@@ -537,17 +541,52 @@ void Application::Run()
                     boneSelectionLines.AddLine(from, to, parentColor);
                 }
             }
-            for (std::size_t childIndex : selected->ChildBoneIndices)
+
+            if (showSelectedBoneChildConnections)
             {
-                if (childIndex >= boneInspection.Bones.size())
-                    continue;
-                const BoneInspectorBoneInfo& child = boneInspection.Bones[childIndex];
-                addMarker(child, childColor, markerHalfSize * 0.7f);
-                if (child.HasValidNodeIndex && child.HasFiniteTransform)
+                std::vector<BoneInspectorChildConnection> childConnections;
+                boneInspector.GetSelectedBoneChildConnections(childConnections);
+                for (const BoneInspectorChildConnection& connection : childConnections)
                 {
-                    const glm::vec3 from = glm::vec3(rootMatrix * selected->GlobalTransform[3]);
-                    const glm::vec3 to = glm::vec3(rootMatrix * child.GlobalTransform[3]);
+                    if (connection.ChildBoneIndex < boneInspection.Bones.size())
+                    {
+                        addMarker(boneInspection.Bones[connection.ChildBoneIndex], childColor, markerHalfSize * 0.7f);
+                    }
+                    const glm::vec3 from = glm::vec3(rootMatrix * glm::vec4(connection.From, 1.0f));
+                    const glm::vec3 to = glm::vec3(rootMatrix * glm::vec4(connection.To, 1.0f));
                     boneSelectionLines.AddLine(from, to, childColor);
+                }
+            }
+            else
+            {
+                for (std::size_t childIndex : selected->ChildBoneIndices)
+                {
+                    if (childIndex >= boneInspection.Bones.size())
+                        continue;
+                    const BoneInspectorBoneInfo& child = boneInspection.Bones[childIndex];
+                    addMarker(child, childColor, markerHalfSize * 0.7f);
+                }
+            }
+
+            if (showSelectedBoneAxes)
+            {
+                BoneInspectorSelectedBoneAxes axes;
+                if (boneInspector.GetSelectedBoneAxes(axes, selectedBoneAxisLength))
+                {
+                    const glm::vec3 origin = glm::vec3(rootMatrix * glm::vec4(axes.Origin, 1.0f));
+                    const auto addAxis = [&](const glm::vec3& axisDir, const glm::vec3& color) {
+                        const glm::vec3 worldDir = glm::vec3(rootMatrix * glm::vec4(axisDir, 0.0f));
+                        const float worldLen = glm::length(worldDir);
+                        if (!std::isfinite(worldLen) || worldLen <= 1e-8f)
+                            return;
+                        const glm::vec3 end = origin + (worldDir / worldLen) * axes.Length;
+                        if (!std::isfinite(end.x) || !std::isfinite(end.y) || !std::isfinite(end.z))
+                            return;
+                        boneSelectionLines.AddLine(origin, end, color);
+                    };
+                    addAxis(axes.XAxis, glm::vec3(1.0f, 0.0f, 0.0f));
+                    addAxis(axes.YAxis, glm::vec3(0.0f, 1.0f, 0.0f));
+                    addAxis(axes.ZAxis, glm::vec3(0.0f, 0.0f, 1.0f));
                 }
             }
         }
@@ -787,9 +826,13 @@ void Application::Run()
         static bool prevF10 = false;
         static bool prevF11 = false;
         static bool prevF12 = false;
+        static bool prevG = false;
+        static bool prevH = false;
         const bool nowF10 = input.IsKeyPressed(Key::F10);
         const bool nowF11 = input.IsKeyPressed(Key::F11);
         const bool nowF12 = input.IsKeyPressed(Key::F12);
+        const bool nowG = input.IsKeyPressed(Key::G);
+        const bool nowH = input.IsKeyPressed(Key::H);
         if (nowF10 && !prevF10)
         {
             if (boneInspector.CycleSelection(-1))
@@ -808,9 +851,23 @@ void Application::Run()
         }
         if (nowF12 && !prevF12)
             logSelectedBoneDetails();
+        if (nowG && !prevG)
+        {
+            showSelectedBoneAxes = !showSelectedBoneAxes;
+            Logger::Info(std::string("Selected bone axes: ") + (showSelectedBoneAxes ? "ON" : "OFF"));
+            rebuildSelectionLines();
+        }
+        if (nowH && !prevH)
+        {
+            showSelectedBoneChildConnections = !showSelectedBoneChildConnections;
+            Logger::Info(std::string("Selected bone child connections: ") + (showSelectedBoneChildConnections ? "ON" : "OFF"));
+            rebuildSelectionLines();
+        }
         prevF10 = nowF10;
         prevF11 = nowF11;
         prevF12 = nowF12;
+        prevG = nowG;
+        prevH = nowH;
 
         if (anticipationStateChanged)
         {

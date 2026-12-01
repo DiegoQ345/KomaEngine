@@ -7,6 +7,7 @@ if(KOMA_BUILD_TESTS)
         bone_hierarchy_test
         bone_inspector_test
         bone_inspector_transforms_test
+        bone_inspector_axes_test
     )
 
     foreach(test_target IN LISTS KOMA_TEST_TARGETS)

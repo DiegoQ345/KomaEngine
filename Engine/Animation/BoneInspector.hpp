@@ -2,7 +2,9 @@
 
 #include "Assets/Import/ModelImporter.hpp"
 
+#include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
+#include <glm/vec3.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -56,6 +58,23 @@ struct BoneInspectorBindingQueryResult
 
     bool IsValidQuery() const { return Status == BoneInspectorBindingQueryStatus::Valid; }
     bool HasBindings() const { return !Bindings.empty(); }
+};
+
+struct BoneInspectorSelectedBoneAxes
+{
+    glm::vec3 Origin{0.0f};
+    glm::vec3 XAxis{1.0f, 0.0f, 0.0f};
+    glm::vec3 YAxis{0.0f, 1.0f, 0.0f};
+    glm::vec3 ZAxis{0.0f, 0.0f, 1.0f};
+    float Length = 0.0f;
+    bool Valid = false;
+};
+
+struct BoneInspectorChildConnection
+{
+    std::size_t ChildBoneIndex = KomaEngine::kInvalidModelNodeIndex;
+    glm::vec3 From{0.0f};
+    glm::vec3 To{0.0f};
 };
 
 struct BoneInspectorBoneInfo
@@ -493,6 +512,96 @@ public:
         return false;
     }
 
+    bool GetSelectedBoneAxes(BoneInspectorSelectedBoneAxes& out, float length = 0.06f) const
+    {
+        out = {};
+        if (!std::isfinite(length) || length <= 0.0f)
+            return false;
+
+        const BoneInspectorBoneInfo* selected = GetSelectedBone();
+        if (selected == nullptr || !selected->HasValidNodeIndex || !selected->HasFiniteTransform)
+            return false;
+
+        const glm::mat4& global = selected->GlobalTransform;
+        if (!IsFiniteMatrix(global))
+            return false;
+
+        const glm::vec3 origin = glm::vec3(global[3]);
+        if (!IsFiniteVec3(origin))
+            return false;
+
+        const glm::vec3 x = glm::vec3(global[0]);
+        const glm::vec3 y = glm::vec3(global[1]);
+        const glm::vec3 z = glm::vec3(global[2]);
+        const float xLen = glm::length(x);
+        const float yLen = glm::length(y);
+        const float zLen = glm::length(z);
+        if (!std::isfinite(xLen) || !std::isfinite(yLen) || !std::isfinite(zLen) ||
+            xLen <= 1e-8f || yLen <= 1e-8f || zLen <= 1e-8f)
+        {
+            return false;
+        }
+
+        const glm::vec3 xDir = x / xLen;
+        const glm::vec3 yDir = y / yLen;
+        const glm::vec3 zDir = z / zLen;
+        if (!IsFiniteVec3(xDir) || !IsFiniteVec3(yDir) || !IsFiniteVec3(zDir))
+            return false;
+
+        out.Origin = origin;
+        out.XAxis = xDir;
+        out.YAxis = yDir;
+        out.ZAxis = zDir;
+        out.Length = length;
+        out.Valid = true;
+        return true;
+    }
+
+    void GetSelectedBoneChildConnections(std::vector<BoneInspectorChildConnection>& out) const
+    {
+        out.clear();
+        const BoneInspectorBoneInfo* selected = GetSelectedBone();
+        if (selected == nullptr || !selected->HasValidNodeIndex || !selected->HasFiniteTransform)
+            return;
+
+        const glm::mat4& global = selected->GlobalTransform;
+        if (!IsFiniteMatrix(global))
+            return;
+
+        const glm::vec3 from = glm::vec3(global[3]);
+        if (!IsFiniteVec3(from))
+            return;
+
+        for (const std::size_t childIndex : selected->ChildBoneIndices)
+        {
+            if (childIndex >= m_Result.Bones.size())
+                continue;
+
+            const BoneInspectorBoneInfo& child = m_Result.Bones[childIndex];
+            if (!child.HasValidNodeIndex || !child.HasFiniteTransform)
+                continue;
+
+            const glm::mat4& childGlobal = child.GlobalTransform;
+            if (!IsFiniteMatrix(childGlobal))
+                continue;
+
+            const glm::vec3 to = glm::vec3(childGlobal[3]);
+            if (!IsFiniteVec3(to))
+                continue;
+
+            const glm::vec3 delta = to - from;
+            const float dist2 = glm::dot(delta, delta);
+            if (!std::isfinite(dist2) || dist2 <= 1e-12f)
+                continue;
+
+            BoneInspectorChildConnection connection;
+            connection.ChildBoneIndex = childIndex;
+            connection.From = from;
+            connection.To = to;
+            out.push_back(connection);
+        }
+    }
+
 private:
     static bool IsFiniteMatrix(const glm::mat4& value)
     {
@@ -500,6 +609,11 @@ private:
             for (int r = 0; r < 4; ++r)
                 if (!std::isfinite(value[c][r])) return false;
         return true;
+    }
+
+    static bool IsFiniteVec3(const glm::vec3& value)
+    {
+        return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
     }
 
     static bool MatricesNearlyEqual(const glm::mat4& a, const glm::mat4& b, float eps = 1e-5f)
