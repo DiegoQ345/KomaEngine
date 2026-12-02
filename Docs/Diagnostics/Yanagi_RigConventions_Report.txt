@@ -1,0 +1,86 @@
+KomaEngine Rig Conventions Report
+================================
+
+Model: Yanagi
+Source: Assets/Models/Yanagi/Yanagi.fbx
+HasSkeleton: yes
+
+1. Detected conventions
+-----------------------
+Up: +Y (confidence=Low, samples=63, scores[X,Y,Z]=[25.162495, 36.867043, 27.876738])
+Forward: +Z (confidence=Low, samples=0, scores[X,Y,Z]=[0.000000, 0.000000, 0.000000])
+Right: -X (confidence=Low, samples=75, scores[X,Y,Z]=[40.755146, 54.049686, 14.410567])
+Units: Centimeters (confidence=High)
+Handedness: Ambiguous (confidence=Low)
+
+2. Evidence
+-----------
+[Up]
+  - dir: Bip001 Pelvis->Bip001 R Thigh dir=[-1.000000,0.000000,0.000002] len=8.904895
+  - dir: Bip001 R Thigh->Bip001 R Calf dir=[-0.044365,-0.998616,0.028234] len=41.516048
+  - dir: Bip001 R Calf->Bip001 R Foot dir=[-0.043463,-0.998895,-0.017866] len=44.393963
+  - dir: Bip001 R Foot->Bip001 R Toe0 dir=[0.089755,-0.832841,0.546186] len=14.096684
+  - dir: Skn_R_Calf_Adv->Skn_R_Calf_Shake dir=[-0.173567,-0.972099,-0.157790] len=12.982347
+  - dir: Bip001 R Thigh->Skn_R_Thigh_Shake dir=[-0.074619,-0.996191,0.045127] len=25.313110
+  - dir: Skn_R_Thigh_Twist->Skn_R_RouTui dir=[-0.044340,-0.997969,0.045743] len=14.933250
+  - dir: Bip001 Pelvis->Ctr_StringA_01 dir=[0.818860,0.543786,0.183752] len=15.610527
+  - dir: Ctr_StringA_01->Ctr_StringA_02 dir=[0.348515,-0.935986,-0.049677] len=6.313623
+  - dir: Bip001 Pelvis->Ctr_StringB_01 dir=[0.814944,0.567608,-0.116993] len=16.125374
+  - dir: Ctr_StringB_01->Ctr_StringB_02 dir=[0.315056,-0.944465,-0.093414] len=7.330899
+  - dir: Ctr_StringB_02->Ctr_StringB_03 dir=[0.184366,-0.979642,-0.079436] len=6.028152
+  - up source: stem-like bone directions (63)
+  - samples: stem=63 lateral=75 all=204
+[Forward]
+  - forward source: No reliable forward evidence; guessed as remaining axis +Z (low confidence)
+[Right]
+  - right source: Derived from cross(Forward,Up)=-X; handedness/convention ambiguous
+[Units]
+  - bounds: min=[-84.124825,-1.465174,-22.679768] max=[49.245461,169.251678,12.433796] diag=219.464890
+  - bone lengths: count=204 min=0.078903 median=8.943954 avg=11.447718 max=126.710190
+  - unit candidate: Centimeters +2.000000 (median bone length in typical centimeter-scale range)
+  - unit candidate: Millimeters +1.500000 (median bone length in typical millimeter-scale range)
+  - unit candidate: Centimeters +2.000000 (bounding diagonal in typical centimeter-scale range)
+[Handedness]
+  - policy: Handedness is not inferred from skeleton bind directions alone; marked Ambiguous/Low.
+  - note: A reliable determination requires coordinate-system/import convention evidence beyond this analysis.
+[Hierarchy]
+  - counts: bones=225 nodes=251 roots=1 maxDepth=18 leaves=113 intermediate=112
+  - chain: Bip001 -> Bip001 Pelvis -> Skn_B_HipCovering_01
+
+3. Hierarchy summary
+--------------------
+Bones: 225
+Nodes: 251
+Root bones: 1
+Max bone depth: 18
+Leaf bones: 113
+Intermediate bones: 112
+Root bone names: Bip001
+Representative chains:
+  - Bip001 -> Bip001 Pelvis -> Skn_B_HipCovering_01
+
+4. Ambiguities / warnings
+-------------------------
+Ambiguity: Forward axis has no reliable directional evidence; reported as low-confidence guess and should be visually/semantically verified.
+Ambiguity: Right axis derived from Forward/Up cross product; sign/convention may depend on handedness and should be visually verified.
+Ambiguity: Handedness marked Ambiguous (Low confidence): insufficient reliable evidence from bind-pose skeleton directions alone.
+Warnings: (none)
+
+5. Limitations
+--------------
+Limitation: Analysis is read-only and based on bind/rest pose data available in Model/Skeleton/NodeTable.
+Limitation: Axis inference uses bone-direction heuristics; it may be ambiguous for non-humanoid, unusual, or sparse rigs.
+Limitation: Handedness is not reliably derivable from skeleton bind directions alone; reported conservatively.
+Limitation: Units are a heuristic guess from bone lengths/bounds; exact source units may differ.
+
+Additional units evidence:
+  Median bone length: 8.943954
+  Average bone length: 11.447718
+  Min bone length: 0.078903
+  Max bone length: 126.710190
+  Bounding box min: [-84.124825, -1.465174, -22.679768]
+  Bounding box max: [49.245461, 169.251678, 12.433796]
+  Bounding box diagonal: 219.464890
+  Bone-length samples: 204
+
+End of report

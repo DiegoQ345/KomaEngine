@@ -1,0 +1,107 @@
+# Yanagi / 2B Sign-Orientation Audit
+
+## A. Landmarks
+### Yanagi
+- L_Shoulder(Clavicle): name=Bip001 L Clavicle idx=133 pos=[1.88688, 139.601, -4.74495]
+- R_Shoulder(Clavicle): name=Bip001 R Clavicle idx=46 pos=[-1.88677, 139.601, -4.74495]
+- L_UpperArm: name=Bip001 L UpperArm idx=134 pos=[10.5409, 137.376, -4.35103]
+- R_UpperArm: name=Bip001 R UpperArm idx=47 pos=[-10.5408, 137.376, -4.351]
+- Pelvis: name=Bip001 Pelvis idx=1 pos=[0, 96.0787, -1.12378]
+- Head: name=Bip001 Head idx=166 pos=[8.53575e-05, 149.404, -4.12584]
+- NoseRef: name=Skn_L_Mouth idx=? pos=[None, None, None]
+### 2B
+- L_Shoulder(Clavicle): name=L_arm_clavicle_env idx=825 pos=[1.58865, 145.367, -2.35835]
+- R_Shoulder(Clavicle): name=R_arm_clavicle_env idx=878 pos=[-1.58853, 145.367, -2.35835]
+- L_UpperArm: name=L_arm_shoulderTwist0_env idx=826 pos=[10.7251, 142.973, -2.35836]
+- R_UpperArm: name=R_arm_shoulderTwist0_env idx=879 pos=[-10.725, 142.973, -2.35835]
+- Pelvis: name=spinePelvis_env idx=498 pos=[0, 106.018, 2.11517]
+- Head: name=head_env idx=510 pos=[7.90272e-05, 155.891, -1.32986]
+- NoseRef: name=noseBridge_center_jnt idx=? pos=[None, None, None]
+
+## B. Vectors and formulas
+### Yanagi
+up_raw = Head-Pelvis = [ 8.53575e-05  5.33253e+01 -3.00206e+00]
+shoulderDelta = R_shoulder - L_shoulder = [-3.77365  0.       0.     ]  (NO normalization)
+shoulderDelta normalized = [-1.  0.  0.]
+U = norm(up_raw) = [ 1.59816365e-06  9.98419075e-01 -5.62081032e-02]
+R_proj = shoulderDelta - dot(shoulderDelta,U)*U = [-3.77365000e+00  6.02137585e-06 -3.38986027e-07]
+Rn = norm(R_proj) = [-1.00000000e+00  1.59563707e-06 -8.98297475e-08]
+F_raw = cross(Rn,U) = [ 0.         -0.0562081  -0.99841907]
+nose_dir = [0.16209398 0.05217699 0.9853949 ] (Skn_L_Mouth dir from previous run (bone-to-head direction proxy? needs verification))
+dot(nose_dir,F_raw)=-0.9867698308122064
+dot(nose_dir,-F_raw)=0.9867698308122064
+sign=-1 (chosen so forward aligns with nose)
+F = F_raw*sign = [-0.          0.0562081   0.99841907]
+R2 = norm(cross(U,F)) = [ 1.00000000e+00 -1.59563707e-06  8.98297475e-08]  (re-orthonormalized)
+F2 = norm(cross(R2,U)) = [-1.32348898e-23  5.62081032e-02  9.98419075e-01]  (re-orthonormalized)
+NOTE: R2 vs Rn: dot=-1.0 (if -1, flipped)
+cross(Rn,U)=[ 0.         -0.0562081  -0.99841907]
+cross(U,F)=[ 1.00000000e+00 -1.59563707e-06  8.98297475e-08]
+cross(F,Rn)=[-1.59816365e-06 -9.98419075e-01  5.62081032e-02]
+
+Bases:
+
+### 2B
+up_raw = Head-Pelvis = [ 7.90272e-05  4.98730e+01 -3.44503e+00]
+shoulderDelta = R_shoulder - L_shoulder = [-3.17718  0.       0.     ]  (NO normalization)
+shoulderDelta normalized = [-1.  0.  0.]
+U = norm(up_raw) = [ 1.58080189e-06  9.97622753e-01 -6.89118424e-02]
+R_proj = shoulderDelta - dot(shoulderDelta,U)*U = [-3.17718000e+00  5.01055246e-06 -3.46109188e-07]
+Rn = norm(R_proj) = [-1.00000000e+00  1.57704394e-06 -1.08935971e-07]
+F_raw = cross(Rn,U) = [ 0.         -0.06891184 -0.99762275]
+nose_dir = [8.31705198e-07 2.84597068e-01 9.58647229e-01] (noseBridge_center_jnt dir from previous run)
+dot(nose_dir,F_raw)=-0.9759803959835597
+dot(nose_dir,-F_raw)=0.9759803959835597
+sign=-1 (chosen so forward aligns with nose)
+F = F_raw*sign = [-0.          0.06891184  0.99762275]
+R2 = norm(cross(U,F)) = [ 1.00000000e+00 -1.57704394e-06  1.08935971e-07]  (re-orthonormalized)
+F2 = norm(cross(R2,U)) = [0.         0.06891184 0.99762275]  (re-orthonormalized)
+NOTE: R2 vs Rn: dot=-1.0 (if -1, flipped)
+cross(Rn,U)=[ 0.         -0.06891184 -0.99762275]
+cross(U,F)=[ 1.00000000e+00 -1.57704394e-06  1.08935971e-07]
+cross(F,Rn)=[-1.58080189e-06 -9.97622753e-01  6.89118424e-02]
+
+Bases:
+
+## C. Diagnosis
+The previous script computed R2 = norm(cross(U,F)) after setting F = cross(Rn,U)*sign.
+Since F = sign*cross(Rn,U), cross(U,F)=sign*cross(U,cross(Rn,U))=sign*Rn (for orthonormal Rn,U).
+Thus R2 = sign*Rn. With sign=-1 (nose aligned with -F_raw = +Z), R2 = -Rn = -shoulderDelta_dir = +X.
+But shoulderDelta = R_shoulder - L_shoulder was -X (character anatomical right). The re-orthonormalization flipped it.
+The report labeled R2 as "Right_char" while describing it as -X - contradiction. Matrix first column is +X.
+
+## D. Anatomical interpretation
+Yanagi: L_Clavicle at +X, R_Clavicle at -X. With Forward=+Z, Up=+Y, character faces +Z, so character left is +X. Labels L/R match anatomical left/right.
+2B: same pattern.
+Therefore shoulderDelta = R-L = -X is character right. The basis [R_anat(-X),U(+Y),F(+Z)] has det -1 (left-handed in this column-vector convention).
+The basis [L_anat(+X),U(+Y),F(+Z)] = [+X,+Y,+Z] has det +1.
+
+## E. Published matrices comparison
+Published By col1 was [+1,-1.596e-6,8.983e-8] ~ +X => matches Left_anat, not Right_anat.
+Published B2b col1 ~ +X => same. So matrices were [Left,Up,Forward], mislabeled as [Right,Up,Forward] with Right described as -X.
+
+### AsPublished_[L,U,F]
+Rconv full:
+[[ 1.00000000e+00 -1.73343104e-08  9.75871487e-10]
+ [ 1.73204848e-08  9.99918990e-01  1.27284152e-02]
+ [-1.19643073e-09 -1.27284152e-02  9.99918990e-01]]
+det=1.000000000 ortho=3.182e-16
+ Up: recon=2.230e-16 mag_ratio=1.091690731
+ Forward: recon=1.163e-16 mag_ratio=1.091690731
+ Right_col1: recon=1.110e-16 mag_ratio=1.091690731
+ Diag: recon=1.570e-16 mag_ratio=1.091690731
+### Anatomical_[R,U,F]
+Rconv full:
+[[ 1.00000000e+00 -1.73343104e-08  9.75871487e-10]
+ [ 1.73204848e-08  9.99918990e-01  1.27284152e-02]
+ [-1.19643073e-09 -1.27284152e-02  9.99918990e-01]]
+det=1.000000000 ortho=4.006e-16
+ Up: recon=2.230e-16 mag_ratio=1.091690731
+ Forward: recon=2.220e-16 mag_ratio=1.091690731
+ Right_col1: recon=1.110e-16 mag_ratio=1.091690731
+ Diag: recon=1.570e-16 mag_ratio=1.091690731
+
+## F. Verdict prep
+Both rigs have same anatomical convention. Basis [R_anat,U,F]=[-X,+Y,+Z] is det -1 (left-handed by column convention) but represents same physical convention in both rigs.
+Rconv = Bb*By^T is same regardless if both use [R,U,F] or both use [L,U,F], as long as same convention. det(Rconv)=+1 (proper rotation).
+The inconsistency was: label/description mismatch, not a wrong rotation between rigs.

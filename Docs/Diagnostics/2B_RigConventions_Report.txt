@@ -1,0 +1,121 @@
+> NOTA (08-121): salida cruda de RigConventionAnalyzer (heurística). No tratar como certeza.
+> La evidencia geométrica/anatómica consolidada indica Up=+Y, Forward=+Z, Right anatómica=-X en el espacio importado.
+> Ver `Docs/Diagnostics/Yanagi_2B_08-121_Consolidated_Report.txt` y `Docs/Diagnostics/Yanagi_2B_SignOrientation_Audit.txt`.
+> El Up=+Z reportado abajo es una limitación conocida del heurístico en rigs complejos con muchas raíces.
+
+KomaEngine Rig Conventions Report
+================================
+
+Model: 2Brig
+Source: Assets/Models/2B/2Brig.fbx
+HasSkeleton: yes
+
+1. Detected conventions
+-----------------------
+Up: +Z (confidence=Medium, samples=79, scores[X,Y,Z]=[22.782562, 50.751148, 25.500660])
+Forward: -Y (confidence=Low, samples=97, scores[X,Y,Z]=[31.904650, 63.762466, 41.954708])
+Right: -X (confidence=Low, samples=93, scores[X,Y,Z]=[47.045670, 57.117012, 21.367098])
+Units: Centimeters (confidence=High)
+Handedness: Ambiguous (confidence=Low)
+
+2. Evidence
+-----------
+[Up]
+  - dir: L_arm_elbow_bendy_jntStart->L_arm_elbow_bendy_jntEnd dir=[1.000000,0.000000,0.000000] len=21.995302
+  - dir: L_arm_shoulder_bendy_jntStart->L_arm_shoulder_bendy_jntEnd dir=[1.000000,0.000000,0.000000] len=24.180000
+  - dir: R_arm_elbow_bendy_jntStart->R_arm_elbow_bendy_jntEnd dir=[-1.000000,0.000000,0.000000] len=21.995302
+  - dir: R_arm_shoulder_bendy_jntStart->R_arm_shoulder_bendy_jntEnd dir=[-1.000000,0.000000,0.000000] len=24.180000
+  - dir: L_leg_hip_bendy_jntStart->L_leg_hip_bendy_jntEnd dir=[1.000000,0.000000,0.000000] len=45.877300
+  - dir: L_leg_knee_bendy_jntStart->L_leg_knee_bendy_jntEnd dir=[1.000000,-0.000000,0.000000] len=46.262764
+  - dir: R_leg_hip_bendy_jntStart->R_leg_hip_bendy_jntEnd dir=[-1.000000,0.000000,0.000000] len=45.876999
+  - dir: R_leg_knee_bendy_jntStart->R_leg_knee_bendy_jntEnd dir=[-1.000000,0.000000,0.000000] len=46.262733
+  - dir: head_ctrls_crvJ0_joint->head_ctrls_crvJ1_joint dir=[-0.000000,0.991607,0.129288] len=1.910782
+  - dir: head_ctrls_crvJ1_joint->head_ctrls_crvJ2_joint dir=[-0.000001,0.993009,0.118036] len=1.910788
+  - dir: head_ctrls_crvJ2_joint->head_ctrls_crvJ3_joint dir=[-0.000000,0.995528,0.094470] len=1.910798
+  - dir: head_ctrls_crvJ3_joint->head_ctrls_crvJ4_joint dir=[0.000000,0.998288,0.058485] len=1.910772
+  - up source: stem-like bone directions (79)
+  - samples: stem=79 lateral=93 all=526
+[Forward]
+  - forward source: name-based forward/front bone directions (97)
+[Right]
+  - right source: Derived from cross(Forward,Up)=-X; handedness/convention ambiguous
+[Units]
+  - bounds: min=[-46.262733,-13.536326,-25.033972] max=[46.262764,172.833679,31.019125] diag=215.491760
+  - bone lengths: count=526 min=0.309121 median=4.168701 avg=10.357188 max=161.394867
+  - unit candidate: Centimeters +2.000000 (median bone length in typical centimeter-scale range)
+  - unit candidate: Inches +1.000000 (median bone length in possible inch-scale range)
+  - unit candidate: Centimeters +2.000000 (bounding diagonal in typical centimeter-scale range)
+[Handedness]
+  - policy: Handedness is not inferred from skeleton bind directions alone; marked Ambiguous/Low.
+  - note: A reliable determination requires coordinate-system/import convention evidence beyond this analysis.
+[Hierarchy]
+  - counts: bones=1227 nodes=1867 roots=365 maxDepth=24 leaves=621 intermediate=606
+  - chain: root -> sword_env -> sword_tail_0_env -> sword_tail_1_env -> sword_tail_2_env
+  - chain: L_arm_elbow_bendy_jntStart -> L_arm_elbow_bendy_jntEnd
+  - chain: L_arm_shoulder_bendy_jntStart -> L_arm_shoulder_bendy_jntEnd
+  - chain: R_arm_elbow_bendy_jntStart -> R_arm_elbow_bendy_jntEnd
+  - chain: R_arm_shoulder_bendy_jntStart -> R_arm_shoulder_bendy_jntEnd
+  - chain: L_leg_hip_bendy_jntStart -> L_leg_hip_bendy_jntEnd
+  - chain: L_leg_knee_bendy_jntStart -> L_leg_knee_bendy_jntEnd
+  - chain: R_leg_hip_bendy_jntStart -> R_leg_hip_bendy_jntEnd
+  - chain: R_leg_knee_bendy_jntStart -> R_leg_knee_bendy_jntEnd
+  - chain: head_ctrls_crvJ0_joint -> head_ctrls_crvJ1_joint -> head_ctrls_crvJ2_joint -> head_ctrls_crvJ3_joint -> head_ctrls_crvJ4_joint
+  - chain: tongue_0_jnt_jntStart -> tongue_0_jnt_jntEnd
+  - chain: tongue_1_jnt_jntStart -> tongue_1_jnt_jntEnd
+  - chain: tongue_2_jnt_jntStart -> tongue_2_jnt_jntEnd
+  - chain: dress_bow_front_1_0_jnt_jntStart -> dress_bow_front_1_0_jnt_jntEnd
+  - chain: dress_bow_front_1_1_jnt_jntStart -> dress_bow_front_1_1_jnt_jntEnd
+  - chain: dress_bow_front_1_2_jnt_jntStart -> dress_bow_front_1_2_jnt_jntEnd
+  - chain: dress_bow_front_1_3_jnt_jntStart -> dress_bow_front_1_3_jnt_jntEnd
+  - chain: dress_bow_front_2_0_jnt_jntStart -> dress_bow_front_2_0_jnt_jntEnd
+  - chain: dress_bow_front_2_1_jnt_jntStart -> dress_bow_front_2_1_jnt_jntEnd
+  - chain: dress_bow_front_2_2_jnt_jntStart -> dress_bow_front_2_2_jnt_jntEnd
+  - chain: dress_bow_front_2_3_jnt_jntStart -> dress_bow_front_2_3_jnt_jntEnd
+  - chain: dress_bow_back_1_0_jnt_jntStart -> dress_bow_back_1_0_jnt_jntEnd
+  - chain: dress_bow_back_1_1_jnt_jntStart -> dress_bow_back_1_1_jnt_jntEnd
+  - ... (342 more)
+
+3. Hierarchy summary
+--------------------
+Bones: 1227
+Nodes: 1867
+Root bones: 365
+Max bone depth: 24
+Leaf bones: 621
+Intermediate bones: 606
+Root bone names: root L_arm_elbow_bendy_jntStart L_arm_shoulder_bendy_jntStart R_arm_elbow_bendy_jntStart R_arm_shoulder_bendy_jntStart L_leg_hip_bendy_jntStart L_leg_knee_bendy_jntStart R_leg_hip_bendy_jntStart R_leg_knee_bendy_jntStart head_ctrls_crvJ0_joint tongue_0_jnt_jntStart tongue_1_jnt_jntStart tongue_2_jnt_jntStart dress_bow_front_1_0_jnt_jntStart dress_bow_front_1_1_jnt_jntStart dress_bow_front_1_2_jnt_jntStart
+Representative chains:
+  - root -> sword_env -> sword_tail_0_env -> sword_tail_1_env -> sword_tail_2_env
+  - L_arm_elbow_bendy_jntStart -> L_arm_elbow_bendy_jntEnd
+  - L_arm_shoulder_bendy_jntStart -> L_arm_shoulder_bendy_jntEnd
+  - R_arm_elbow_bendy_jntStart -> R_arm_elbow_bendy_jntEnd
+  - R_arm_shoulder_bendy_jntStart -> R_arm_shoulder_bendy_jntEnd
+  - L_leg_hip_bendy_jntStart -> L_leg_hip_bendy_jntEnd
+  - L_leg_knee_bendy_jntStart -> L_leg_knee_bendy_jntEnd
+  - R_leg_hip_bendy_jntStart -> R_leg_hip_bendy_jntEnd
+
+4. Ambiguities / warnings
+-------------------------
+Ambiguity: Multiple root bones detected (365); representative chain selection may be partial.
+Ambiguity: Right axis derived from Forward/Up cross product; sign/convention may depend on handedness and should be visually verified.
+Ambiguity: Handedness marked Ambiguous (Low confidence): insufficient reliable evidence from bind-pose skeleton directions alone.
+Warnings: (none)
+
+5. Limitations
+--------------
+Limitation: Analysis is read-only and based on bind/rest pose data available in Model/Skeleton/NodeTable.
+Limitation: Axis inference uses bone-direction heuristics; it may be ambiguous for non-humanoid, unusual, or sparse rigs.
+Limitation: Handedness is not reliably derivable from skeleton bind directions alone; reported conservatively.
+Limitation: Units are a heuristic guess from bone lengths/bounds; exact source units may differ.
+
+Additional units evidence:
+  Median bone length: 4.168701
+  Average bone length: 10.357188
+  Min bone length: 0.309121
+  Max bone length: 161.394867
+  Bounding box min: [-46.262733, -13.536326, -25.033972]
+  Bounding box max: [46.262764, 172.833679, 31.019125]
+  Bounding box diagonal: 215.491760
+  Bone-length samples: 526
+
+End of report

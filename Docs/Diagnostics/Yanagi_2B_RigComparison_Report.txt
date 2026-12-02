@@ -1,0 +1,99 @@
+> SUPERSEDED (parcial): este informe fue la comparación inicial cautelosa. Fue supersedido por:
+> - `Docs/Diagnostics/Yanagi_2B_RigComparison_Advanced.txt` (investigación avanzada)
+> - `Docs/Diagnostics/Yanagi_2B_SignOrientation_Audit.txt` (auditoría de signos)
+> - `Docs/Diagnostics/Yanagi_2B_08-121_Consolidated_Report.txt` (consolidado final)
+> La conclusión "Full 3-axis... NOT RELIABLY DETERMINABLE" quedó obsoleta tras la evidencia anatómica y la auditoría. Mantener este archivo solo como histórico.
+
+KomaEngine Rig Comparison Report
+================================
+Yanagi vs 2B (2Brig.fbx)
+
+1. Sources
+----------
+- Yanagi: Assets/Models/Yanagi/Yanagi.fbx (RigConventions report: Docs/Diagnostics/Yanagi_RigConventions_Report.txt)
+- 2B: Assets/Models/2B/2Brig.fbx (RigConventions report: Docs/Diagnostics/2B_RigConventions_Report.txt)
+- Note: prompt referenced 2B_FromBlender.fbx; actual file used is 2Brig.fbx (present in Assets/Models/2B/).
+
+2. Conventions summary
+----------------------
+Yanagi:
+  Up: +Y (analyzer Low(analyzer); bbox+spine chain support +Y)
+  Forward: +Z (Low(guessed, no evidence))
+  Right: -X (Low(derived))
+  Units: Centimeters (High)
+  BBox min=[-84.124825, -1.465174, -22.679768] max=[49.245461, 169.251678, 12.433796] diag=219.464890
+  Extents X=133.370286 Y=170.716852 Z=35.113564
+  Bones=225 Nodes=251 Roots=1
+
+2B (2Brig.fbx):
+  Up (analyzer): +Z (Medium) - UNRELIABLE. Evidence: +Y supported by bbox Y extent 186.37 (dominant) vs Z 56.05; spinePelvis_env chain climbs +Y (106->156). Analyzer misled by 365 root bones/stem heuristic.
+  Forward (analyzer): -Y (analyzer, name-based, Low) (Low)
+  Right (analyzer): -X (analyzer, derived, Low) (Low)
+  Units: Centimeters (High)
+  BBox min=[-46.262733, -13.536326, -25.033972] max=[46.262764, 172.833679, 31.019125] diag=215.491760
+  Extents X=92.525497 Y=186.370005 Z=56.053097
+  Bones=1227 Nodes=1867 Roots=365
+
+3. Axis comparison and confidence
+---------------------------------
+Up: Geometric evidence supports +Y in both imported model spaces (Yanagi Y extent 170.72 dominant; 2B Y extent 186.37 dominant, spine chain climbs +Y).
+    2B RigConventionAnalyzer reported +Z, but this is contradicted by bbox/chain evidence and is attributed to 365 root bones polluting the stem heuristic; abs score Y was highest (50.75) while signed accumulation favored Z.
+Forward: NOT RELIABLY DETERMINABLE for either rig. Yanagi analyzer had no forward evidence (guessed +Z). 2B analyzer used name-based forward/front evidence (97 samples) -> -Y, but with 365 roots and complex rig naming this is low confidence and not geometrically validated.
+Right: Derived/ambiguous in both; depends on Forward/Up and handedness.
+Handedness: Ambiguous/Low in both; not inferable from bind-pose skeleton directions alone.
+
+4. Scale comparison
+-------------------
+Both rigs report Centimeters (High confidence) from RigConventionAnalyzer unit heuristics.
+BBox height (Y extent): Yanagi=170.716852, 2B=186.370005
+Scale factor (2B / Yanagi) by Y bbox extent: 1.091691
+Scale factor (Yanagi / 2B) by Y bbox extent: 0.916010
+BBox diagonal ratio (2B/Yanagi): 0.981896
+Caveat: BBox extents are influenced by pose/bind, extra bones, weapons/dress/accessories, and rig nodes. Median bone length is not a reliable character-scale metric for 2B because 365 root bones and rig helper chains pollute the distribution (2B median 4.17 vs Yanagi 8.94). Height-based ratio is a rough approximation, not a semantic character-height measurement.
+
+5. Conversion matrix
+--------------------
+Direction requested: convert vector from Yanagi space to 2B space (and inverse).
+Full 3-axis rotation/reflection matrix: NOT RELIABLY DETERMINABLE from available evidence.
+Reason: Forward axis is ambiguous/unreliable in both rigs; Right/Handedness derived/ambiguous. A full matrix would require unjustified assumptions.
+Supported partial evidence: Up axis appears aligned as +Y in both imported model spaces (geometric evidence).
+Candidate partial transform (explicitly assumption-limited, NOT a confirmed default):
+  V_2b = s * R_partial * V_yanagi, with s=1.091691 (Y-extent ratio), R_partial = I (identity) ONLY under the assumption that imported axes are already aligned. This assumption is UNVERIFIED for Forward/Right.
+Inverse (under same assumption): V_yanagi = (1/s) * R_partial^T * V_2b
+
+6. Test vector validation
+-------------------------
+Test vector (chosen along supported Up evidence): V_yanagi = [0, 1, 0]
+Assumed partial R = I (assumption-limited; see section 5)
+s = 1.091691
+Expected (under assumption): V_2b = [0, 1.091691, 0]
+Calculated: V_2b = [0.000000, 1.091691, 0.000000]
+Magnitude before: 1.000000, after: 1.091691, ratio after/before: 1.091691 (equals s)
+det(R) = 1.000000
+Orthogonality error ||R^T R - I||_F = 0.000000e+00
+Inverse reconstruction error ||V_back - V|| = 0.000000e+00
+V_back = [0.000000, 1.000000, 0.000000]
+
+Validation status: Math is correct for the stated assumption-limited candidate. This DOES NOT demonstrate a fully reliable 3-axis rig conversion because Forward/Right are unresolved.
+
+7. Phase A import discrepancies (2Brig.fbx)
+-------------------------------------------
+A1. Log "Skeleton bone bindings imported (total entries across skinned model meshes): 0" vs 17178 bindings in structures:
+    Cause: `totalBindings` is initialized to 0 in ModelImporter.cpp (line ~700) and never incremented; the log at line ~818 prints it. Actual bindings are pushed to mm.BoneBindings at line ~747. Discrepancy is a log counter bug/mismatch, not missing binding data.
+A2. Mesh index 2 has SkinWeights sized 36508 but 0 BoneBindings:
+    Cause: ModelImporter.cpp line ~724-728: when aMesh->mNumBones==0, it does mm.SkinWeights.resize(aMesh->mNumVertices); continue; so it creates per-vertex empty weight arrays but no BoneBindings and does not increment meshesWithSkinWeights. This explains hasSkin by non-empty vector but no bindings/influences.
+A3. Log meshesWithSkin=14 / meshesWithSkinWeights=14 vs 15 meshes with non-empty SkinWeights vectors:
+    Cause: two counters: meshesWithSkin (first pass, line ~547/554, counts mNumBones>0) and meshesWithSkinWeights (second pass, line ~701/730). Mesh 2 has mNumBones==0 so excluded from both counters, but receives a resized SkinWeights vector (size 36508). "Non-empty SW vector" != "has skin influences".
+A4. 365 root bones:
+    Cause: Skeleton construction assigns parentBoneIndex=-1 when parent is not a bone node or missing. The 2B FBX preserves a complex production rig with many separate joint chains (bendy, crvJ, jntStart/End, dress, tongue, guides, etc.). This is consistent with the .ma structure observed earlier (411 joint roots). Not an import corruption; it is a rig-complexity characteristic.
+InverseBindMatrix check: 17178 matrices inspected, 0 non-finite. Semantic correctness not mathematically validated here.
+
+8. Limitations / missing data
+-----------------------------
+- Full 3-axis Yanagi->2B conversion matrix not reliably determinable: Forward/Right/Handedness ambiguous in both rigs.
+- 2B RigConventionAnalyzer Up result (+Z) contradicted by geometric evidence (+Y). Analyzer limitation on complex rigs with many roots.
+- Scale is a rough bbox-height ratio, not a semantic body measurement.
+- 2B has 365 root bones and complex rig structure; game-ready skeleton extraction not performed.
+- No visual validation performed. No App.exe run.
+
+End of report

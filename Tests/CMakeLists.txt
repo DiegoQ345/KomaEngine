@@ -11,6 +11,9 @@ if(KOMA_BUILD_TESTS)
         bone_inspector_skin_weights_test
         skin_weight_visualization_test
         skin_weight_diagnostics_test
+        rig_conventions_test
+        reference_pose_test
+        reference_pose_comparison_test
     )
 
     foreach(test_target IN LISTS KOMA_TEST_TARGETS)

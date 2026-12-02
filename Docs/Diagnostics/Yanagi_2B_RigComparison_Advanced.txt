@@ -1,0 +1,93 @@
+KomaEngine Rig Comparison Advanced Report
+=========================================
+Yanagi vs 2B (2Brig.fbx) - 08-121 investigation
+
+> Nota de consolidación (auditoría de signos): la base publicada originalmente como [Right,Up,Forward] tenía col1=+X pero se describió como Right anatómico -X. La auditoría `Docs/Diagnostics/Yanagi_2B_SignOrientation_Audit.txt` corrigió la descripción. Rconv no cambia. Ver sección 2 y reporte consolidado `Docs/Diagnostics/Yanagi_2B_08-121_Consolidated_Report.txt`.
+
+1. Sources
+- Yanagi: Assets/Models/Yanagi/Yanagi.fbx
+- 2B: Assets/Models/2B/2Brig.fbx
+- Previous: Docs/Diagnostics/Yanagi_RigConventions_Report.txt, 2B_RigConventions_Report.txt, Yanagi_2B_RigComparison_Report.txt
+- Audit: Docs/Diagnostics/Yanagi_2B_SignOrientation_Audit.txt
+
+2. Anatomical basis (evidence-based)
+Convention: column vectors in model space.
+- Up = normalize(Head - Pelvis) = +Y (evidence-supported).
+- Right_anat (character anatomical right) = normalize(R_shoulder - L_shoulder), orthonormalized = -X.
+- Forward_char = normalize(cross(Right_anat, Up)) desambiguated by nose/face direction = +Z.
+- Left_anat = -Right_anat = +X.
+
+Two equivalent basis representations (same physical convention in both rigs):
+- B_anat = [Right_anat, Up, Forward] = [-X,+Y,+Z], det = -1 (column-vector convention).
+- B_pub  = [Left_anat,  Up, Forward] = [+X,+Y,+Z], det = +1. This was the matrix previously published but mislabeled as [Right,Up,Forward].
+
+Rconv = B2b * By^T is IDENTICAL for both representations (same-axis flip in both bases cancels). det(Rconv)=+1 (proper rotation), no reflection between rigs.
+
+Yanagi landmarks (global bone positions):
+  Pelvis=Bip001 Pelvis [0,96.0787,-1.12378]
+  Head=Bip001 Head [8.54e-05,149.404,-4.12584]
+  L_Clavicle=[1.88688,139.601,-4.74495] R_Clavicle=[-1.88677,139.601,-4.74495]
+  L_UpperArm=[10.5409,137.376,-4.35103] R_UpperArm=[-10.5408,137.376,-4.351]
+  L_Thigh=[8.9049,96.0787,-1.12379] R_Thigh=[-8.90489,96.0787,-1.12377]
+  Nose/face ref=Skn_L_Mouth dir=[0.162094,0.052177,0.985395], dot(+Zfwd)=0.98677 (supporting evidence)
+
+Yanagi B_anat = [Right_anat,Up,Forward] (det -1):
+  R_anat=[-1.00000000e+00, 1.596e-06, -8.983e-08]
+  U     =[ 1.59816365e-06, 9.98419075e-01,-5.62081032e-02]
+  F     =[-1.32348898e-23, 5.62081032e-02, 9.98419075e-01]
+  det=-1, ortho_err=2.48e-16
+
+Yanagi B_pub = [Left_anat,Up,Forward] (det +1, previously published):
+  L_anat=[ 1.00000000e+00,-1.59563707e-06, 8.98297475e-08]
+  U/F same orientation; det=+1, ortho_err=2.48e-16
+
+2B landmarks:
+  Pelvis=spinePelvis_env [0,106.018,2.11517]
+  Head=head_env [7.90e-05,155.891,-1.32986]
+  L_Clavicle=L_arm_clavicle_env [1.58865,145.367,-2.35835] R_Clavicle=[-1.58853,145.367,-2.35835]
+  L_UpperArm=[10.7251,142.973,-2.35836] R_UpperArm=[-10.725,142.973,-2.35835]
+  L_Thigh=L_leg_hipTwist0_env [9.42217,108.422,6.09194] R_Thigh=[-9.42217,108.422,6.09194]
+  Nose ref=noseBridge_center_jnt dir=[8.317e-07,0.284597,0.958647], dot(+Zfwd)=0.97598 (supporting evidence)
+
+2B B_anat = [Right_anat,Up,Forward] (det -1):
+  R_anat=[-1.00000000e+00, 1.577e-06, -1.089e-07]
+  U     =[ 1.58080189e-06, 9.97622753e-01,-6.89118424e-02]
+  F     =[ 0.00000000e+00, 6.89118424e-02, 9.97622753e-01]
+  det=-1, ortho_err=1.11e-16
+
+2B B_pub = [Left_anat,Up,Forward] (det +1, previously published):
+  L_anat=[ 1.00000000e+00,-1.57704394e-06, 1.08935971e-07]
+  U/F same orientation; det=+1, ortho_err=1.11e-16
+
+3. Mesh evidence (Method 2 support)
+Yanagi mesh verts 155568, bbox Y extent 181.63. Head region (top 20% Y): 49608 verts, Z+ count 45266 vs Z- 4342 (strong +Z front). X split dominated by hair accessory.
+2B mesh verts 886614, bbox Y extent 210.58. Head region (top 20% Y): 3491 verts, Z+ 2406 vs Z- 1085 (+Z front). X split affected by accessory/outliers.
+Both support Forward=+Z in model space.
+
+4. Conversion (Yanagi -> 2B)
+s = bboxY_2B / bboxY_Yanagi = (172.833679 - -13.536326) / (169.251678 - -1.465174) = 1.0916907312700448
+Rconv = Bb * By^T (column-vector basis, v_model_2b = Rconv * v_model_yanagi)
+Rconv =
+[[ 1.00000000e+00, -1.73343104e-08,  9.75871487e-10],
+ [ 1.73204848e-08,  9.99918990e-01,  1.27284152e-02],
+ [-1.19643073e-09, -1.27284152e-02,  9.99918990e-01]]
+det(Rconv)=1.0, ortho_err=3.18e-16, ||inv-T||=2.54e-16
+Near-identity: small rotation ~0.73 deg around X from posture/up-tilt difference, not coordinate convention change.
+
+Full transform: V_2b = s * Rconv * V_yanagi
+Inverse: V_yanagi = (1/s) * Rconv^T * V_2b
+
+5. Validation (4 vectors)
+Up [0,1,0] anat: recon_err=3.34e-16 (unscaled), 2.23e-16 (scaled), mag ratio=s
+Forward [0,0,1]: recon_err=1.13e-16, 1.16e-16, mag ratio=s
+Right [1,0,0]: recon_err=1.11e-16, 1.11e-16, mag ratio=s
+Diagonal norm([1,1,1]): recon_err=0.0, 1.57e-16, mag ratio=s
+
+6. Caveats
+- 2B is complex rig (365 roots, 1227 bones); landmarks chosen from main env skeleton (spinePelvis_env, head_env, clavicles/upperArms).
+- Scale is bbox-height ratio; not semantic body measurement.
+- Forward evidence strong (nose + head mesh Z split) but still anatomical-heuristic; no facial normal winding audit done. Yanagi nose ref was not rederived point-to-point in audit (supporting evidence only).
+- Handedness/convention: Right_anat=-X, Up=+Y, Forward=+Z in both rigs. B_anat=[Right_anat,Up,Forward] has det=-1; B_pub=[Left_anat,Up,Forward] has det=+1. Same convention in both rigs; Rconv between rigs has det=+1 (no reflection). Winding/normales de triángulos no auditados.
+- RigConventionAnalyzer Up=+Z for 2B remains a known analyzer limitation (not modified).
+
+End of report

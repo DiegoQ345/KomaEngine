@@ -1,0 +1,82 @@
+KomaEngine 08-121 Consolidated Report
+=====================================
+Yanagi vs 2B (2Brig.fbx) - Consolidación documental final
+
+Estado: para revisión. No declarar 08-121 completada sin revisión. No se modificó Engine/, Assets, FBX, RigConventions.hpp, ModelImporter, Skeleton.
+
+1. Alcance y fuentes
+--------------------
+Alcance: consolidar comparación de convenciones Yanagi vs 2B (08-121), incorporando auditoría de signos y eliminando contradicciones. No se implementó utilidad nueva de conversión ni se amplió retargeting.
+
+Informes revisados:
+- Docs/Diagnostics/Yanagi_RigConventions_Report.txt (analyzer; histórico)
+- Docs/Diagnostics/2B_RigConventions_Report.txt (analyzer; histórico)
+- Docs/Diagnostics/Yanagi_2B_RigComparison_Report.txt (comparación inicial; SUPERSEDED por auditoría/avanzado/consolidado)
+- Docs/Diagnostics/Yanagi_2B_RigComparison_Advanced.txt (investigación avanzada; corregido por auditoría)
+- Docs/Diagnostics/Yanagi_2B_SignOrientation_Audit.txt (auditoría de signos; referencia para contradicciones)
+
+2. Convenciones finales (evidencia consolidada)
+-----------------------------------------------
+Espacio: modelo importado por ModelImporter (post-FBX/Assimp), no espacio Maya original.
+
+- Up: +Y. (Confirmado por evidencia geométrica: bbox Y dominante, cadena pelvis->head asciende en +Y en ambos rigs.)
+- Forward: +Z. (Derivado con evidencia suficiente: cross(Right_anat,Up) + desambiguación por dirección nasal + split Z región cabeza mesh. Confianza media-alta; heurística anatómica.)
+- Right anatómica (derecha del personaje): -X. (Derivado: R_shoulder - L_shoulder = -X en ambos; etiquetas L/R coinciden con posición.)
+- Left anatómica (izquierda del personaje): +X.
+
+Distinción de bases (convención de vectores columna en espacio de modelo):
+- B_anat = [Right_anat, Up, Forward] = [-X, +Y, +Z]. det(B_anat) = -1.
+- B_pub  = [Left_anat,  Up, Forward] = [+X, +Y, +Z]. det(B_pub)  = +1.
+
+La inconsistencia anterior fue de etiquetado: se publicó col1=+X describiéndola como Right anatómico -X. La auditoría de signos lo corrigió. Ambas representaciones describen la misma convención física en ambos rigs.
+
+3. Conversión Yanagi -> 2B
+--------------------------
+La conversión relativa entre rigs mantiene determinante +1 y NO requiere reflexión. Ambas rigs comparten la misma convención importada; Rconv es near-identity (pequeña rotación ~0.73° por diferencia de postura/inclinación de Up, no por cambio de convención).
+
+Matriz definitiva Yanagi -> 2B (sin escala, vectores columna, v_2b = Rconv * v_yanagi):
+[[ 1.00000000e+00, -1.73343104e-08,  9.75871487e-10],
+ [ 1.73204848e-08,  9.99918990e-01,  1.27284152e-02],
+ [-1.19643073e-09, -1.27284152e-02,  9.99918990e-01]]
+
+Propiedades:
+- det(Rconv) = +1
+- Error de ortogonalidad aproximado: 3.18e-16 (||R^T R - I||_F)
+- Inversa equivalente a la transpuesta: Rconv^-1 = Rconv^T (error ~2.54e-16)
+- Rconv es idéntica usando B_anat o B_pub en ambos rigs (el flip del mismo eje se cancela).
+
+Transformación completa con escala:
+  V_2b = s * Rconv * V_yanagi
+  V_yanagi = (1/s) * Rconv^T * V_2b
+
+Factor de escala:
+- s = 1.0916907312700448 (bboxY_2B / bboxY_Yanagi)
+- Estimación basada en extensiones verticales de bounding boxes de huesos; NO es escala semántica definitiva de los personajes. Puede estar afectada por pose/bind, accesorios, ropa o nodos de rig.
+
+4. Validación matemática
+------------------------
+Bases ortonormales (Yanagi/2B): normas 1, dots ~0, ortho_err 2.48e-16 / 1.11e-16. det(B_anat)=-1, det(B_pub)=+1.
+Rconv: det=+1, ortho_err=3.18e-16, inv=R^T.
+4 vectores de prueba (Up, Forward, Right, Diagonal norm(1,1,1)): error reconstrucción ~1e-16, mag ratio = s con escala. PASS.
+
+5. Contradicciones corregidas
+-----------------------------
+- Advanced report describía Right_char como -X pero publicaba col1=+X con det=+1. Corregido: se distingue B_anat (Right=-X, det -1) y B_pub (Left=+X, det +1), y se explica por qué Rconv no cambia.
+- Comparación inicial decía "Full 3-axis ... NOT RELIABLY DETERMINABLE". Marcada como SUPERSEDED por avanzado+auditoría+consolidado.
+- RigConventionAnalyzer reportó 2B Up=+Z (heurística contaminada por 365 raíces). No se presenta como certeza; la evidencia geométrica confirma +Y.
+
+6. Limitaciones
+---------------
+- Referencia nasal de Yanagi no fue rederivada punto a punto; usada como evidencia de soporte, corroborada por split Z de región de cabeza mesh.
+- No se auditó winding ni normales de triángulos.
+- Landmarks corresponden a cadenas principales seleccionadas (Yanagi: Bip001; 2B: cadena env principal). 2B tiene 365 raíces y rig complejo.
+- Escala es estimación por bbox vertical, no semántica.
+- No se auditó semántica de inverse bind matrices (solo finitud verificada previamente: 0 no finitas).
+- No se implementó utilidad de conversión en motor; no retargeting; no cambios de código/assets.
+
+7. Pruebas
+----------
+rig_conventions_test.exe (Debug): PASS, 40 checks, 0 failures.
+No se ejecutó App.exe.
+
+End of consolidated report
