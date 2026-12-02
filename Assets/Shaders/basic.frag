@@ -6,6 +6,7 @@ in vec3 v_Normal;
 in vec3 v_Tangent;
 in vec3 v_Bitangent;
 in vec4 v_PosLightSpace;
+in float v_SkinWeightDebug;
 
 uniform sampler2D u_TextureSampler;
 uniform vec3 u_BaseColor;
@@ -115,14 +116,35 @@ vec3 PBRContribution(vec3 albedo, vec3 N, vec3 V, vec3 L, vec3 radiance,
 
 uniform bool u_ToneMappingEnabled;
 uniform bool u_UnlitTest;
+uniform int u_DebugSkinWeightEnabled;
 
 vec3 reinhardToneMapping(vec3 color)
 {
     return color / (vec3(1.0) + color);
 }
 
+vec3 skinWeightHeatmap(float w)
+{
+    float t = clamp(w, 0.0, 1.0);
+    vec3 c0 = vec3(0.0, 0.0, 1.0); // blue
+    vec3 c1 = vec3(0.0, 1.0, 1.0); // cyan
+    vec3 c2 = vec3(0.0, 1.0, 0.0); // green
+    vec3 c3 = vec3(1.0, 1.0, 0.0); // yellow
+    vec3 c4 = vec3(1.0, 0.0, 0.0); // red
+    if (t <= 0.25) return mix(c0, c1, t / 0.25);
+    if (t <= 0.5)  return mix(c1, c2, (t - 0.25) / 0.25);
+    if (t <= 0.75) return mix(c2, c3, (t - 0.5) / 0.25);
+    return mix(c3, c4, (t - 0.75) / 0.25);
+}
+
 void main()
 {
+    if (u_DebugSkinWeightEnabled == 1)
+    {
+        vec3 heat = skinWeightHeatmap(v_SkinWeightDebug);
+        FragColor = vec4(linearToSrgb(heat), 1.0);
+        return;
+    }
     vec3 albedo;
 
     if (u_UnlitTest) {

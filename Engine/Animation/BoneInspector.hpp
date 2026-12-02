@@ -70,6 +70,63 @@ struct BoneInspectorSelectedBoneAxes
     bool Valid = false;
 };
 
+enum class BoneInspectorSkinWeightQueryStatus
+{
+    Valid,
+    InvalidMeshIndex,
+    InvalidBoneIndex,
+    InvalidVertexIndex
+};
+
+struct BoneInspectorSkinBoneInfluence
+{
+    std::size_t VertexIndex = 0;
+    std::size_t SkeletonBoneIndex = KomaEngine::kInvalidModelNodeIndex;
+    float Weight = 0.0f;
+};
+
+struct BoneInspectorSkinVertexInfluence
+{
+    std::size_t SkeletonBoneIndex = KomaEngine::kInvalidModelNodeIndex;
+    std::string BoneName;
+    float Weight = 0.0f;
+};
+
+struct BoneInspectorSkinWeightStats
+{
+    std::size_t TotalVertices = 0;
+    std::size_t VerticesWithInfluences = 0;
+    std::size_t VerticesWithoutInfluences = 0;
+    std::size_t TotalInfluences = 0;
+    std::size_t MaxInfluencesPerVertex = 0;
+};
+
+struct BoneInspectorSkinBoneQueryResult
+{
+    BoneInspectorSkinWeightQueryStatus Status = BoneInspectorSkinWeightQueryStatus::Valid;
+    std::vector<BoneInspectorSkinBoneInfluence> Influences;
+
+    bool IsValidQuery() const { return Status == BoneInspectorSkinWeightQueryStatus::Valid; }
+    bool HasResults() const { return !Influences.empty(); }
+};
+
+struct BoneInspectorSkinVertexQueryResult
+{
+    BoneInspectorSkinWeightQueryStatus Status = BoneInspectorSkinWeightQueryStatus::Valid;
+    std::vector<BoneInspectorSkinVertexInfluence> Influences;
+
+    bool IsValidQuery() const { return Status == BoneInspectorSkinWeightQueryStatus::Valid; }
+    bool HasResults() const { return !Influences.empty(); }
+};
+
+struct BoneInspectorSkinStatsQueryResult
+{
+    BoneInspectorSkinWeightQueryStatus Status = BoneInspectorSkinWeightQueryStatus::Valid;
+    BoneInspectorSkinWeightStats Stats;
+
+    bool IsValidQuery() const { return Status == BoneInspectorSkinWeightQueryStatus::Valid; }
+};
+
 struct BoneInspectorChildConnection
 {
     std::size_t ChildBoneIndex = KomaEngine::kInvalidModelNodeIndex;
@@ -174,6 +231,7 @@ public:
     BoneInspectorResult Inspect(const Model& model)
     {
         BoneInspectorResult result;
+        m_Model = &model;
         m_MeshCount = model.Meshes.size();
         result.NodeCount = model.NodeTable.size();
         result.GlobalNodeMatrices.assign(model.NodeTable.size(), glm::mat4(1.0f));
@@ -602,6 +660,130 @@ public:
         }
     }
 
+    BoneInspectorSkinBoneQueryResult GetSkinInfluencesForBone(
+        std::size_t meshIndex,
+        std::size_t skeletonBoneIndex) const
+    {
+        BoneInspectorSkinBoneQueryResult result;
+        if (!HasValidMeshIndex(meshIndex))
+        {
+            result.Status = BoneInspectorSkinWeightQueryStatus::InvalidMeshIndex;
+            return result;
+        }
+        if (!HasValidSkeletonBoneIndex(skeletonBoneIndex))
+        {
+            result.Status = BoneInspectorSkinWeightQueryStatus::InvalidBoneIndex;
+            return result;
+        }
+
+        const ModelMesh& mesh = m_Model->Meshes[meshIndex];
+        const std::size_t vertexCount = GetMeshVertexCount(mesh);
+        const std::size_t skinCount = mesh.SkinWeights.size();
+        const std::size_t count = std::min(vertexCount, skinCount);
+        for (std::size_t vertexIndex = 0; vertexIndex < count; ++vertexIndex)
+        {
+            const auto& influences = mesh.SkinWeights[vertexIndex];
+            for (const KomaEngine::SkinVertexInfluence& influence : influences)
+            {
+                if (influence.boneIndex != skeletonBoneIndex)
+                    continue;
+                if (!IsValidSkinWeight(influence.weight))
+                    continue;
+                if (!HasValidSkeletonBoneIndex(influence.boneIndex))
+                    continue;
+                BoneInspectorSkinBoneInfluence out;
+                out.VertexIndex = vertexIndex;
+                out.SkeletonBoneIndex = influence.boneIndex;
+                out.Weight = influence.weight;
+                result.Influences.push_back(out);
+            }
+        }
+        return result;
+    }
+
+    BoneInspectorSkinVertexQueryResult GetSkinInfluencesForVertex(
+        std::size_t meshIndex,
+        std::size_t vertexIndex) const
+    {
+        BoneInspectorSkinVertexQueryResult result;
+        if (!HasValidMeshIndex(meshIndex))
+        {
+            result.Status = BoneInspectorSkinWeightQueryStatus::InvalidMeshIndex;
+            return result;
+        }
+
+        const ModelMesh& mesh = m_Model->Meshes[meshIndex];
+        const std::size_t vertexCount = GetMeshVertexCount(mesh);
+        if (vertexIndex >= vertexCount)
+        {
+            result.Status = BoneInspectorSkinWeightQueryStatus::InvalidVertexIndex;
+            return result;
+        }
+        if (vertexIndex >= mesh.SkinWeights.size())
+        {
+            // Valid vertex, but no skin weight entry available.
+            return result;
+        }
+
+        const auto& influences = mesh.SkinWeights[vertexIndex];
+        for (const KomaEngine::SkinVertexInfluence& influence : influences)
+        {
+            if (!IsValidSkinWeight(influence.weight))
+                continue;
+            if (!HasValidSkeletonBoneIndex(influence.boneIndex))
+                continue;
+            BoneInspectorSkinVertexInfluence out;
+            out.SkeletonBoneIndex = influence.boneIndex;
+            out.Weight = influence.weight;
+            out.BoneName = ResolveBoneName(influence.boneIndex);
+            result.Influences.push_back(out);
+        }
+        return result;
+    }
+
+    BoneInspectorSkinStatsQueryResult GetSkinWeightStats(std::size_t meshIndex) const
+    {
+        BoneInspectorSkinStatsQueryResult result;
+        if (!HasValidMeshIndex(meshIndex))
+        {
+            result.Status = BoneInspectorSkinWeightQueryStatus::InvalidMeshIndex;
+            return result;
+        }
+
+        const ModelMesh& mesh = m_Model->Meshes[meshIndex];
+        const std::size_t vertexCount = GetMeshVertexCount(mesh);
+        const std::size_t skinCount = mesh.SkinWeights.size();
+        const std::size_t count = std::min(vertexCount, skinCount);
+
+        result.Stats.TotalVertices = vertexCount;
+        for (std::size_t vertexIndex = 0; vertexIndex < count; ++vertexIndex)
+        {
+            std::size_t validInfluenceCount = 0;
+            for (const KomaEngine::SkinVertexInfluence& influence : mesh.SkinWeights[vertexIndex])
+            {
+                if (!IsValidSkinWeight(influence.weight))
+                    continue;
+                if (!HasValidSkeletonBoneIndex(influence.boneIndex))
+                    continue;
+                ++validInfluenceCount;
+            }
+            if (validInfluenceCount > 0)
+            {
+                ++result.Stats.VerticesWithInfluences;
+                result.Stats.TotalInfluences += validInfluenceCount;
+                result.Stats.MaxInfluencesPerVertex = std::max(
+                    result.Stats.MaxInfluencesPerVertex, validInfluenceCount);
+            }
+        }
+
+        // Vertices outside SkinWeights range, or with no valid influences, count as without influences.
+        result.Stats.VerticesWithoutInfluences =
+            result.Stats.TotalVertices >= result.Stats.VerticesWithInfluences
+                ? result.Stats.TotalVertices - result.Stats.VerticesWithInfluences
+                : 0;
+        return result;
+    }
+
 private:
     static bool IsFiniteMatrix(const glm::mat4& value)
     {
@@ -614,6 +796,39 @@ private:
     static bool IsFiniteVec3(const glm::vec3& value)
     {
         return std::isfinite(value.x) && std::isfinite(value.y) && std::isfinite(value.z);
+    }
+
+    static bool IsValidSkinWeight(float weight)
+    {
+        return std::isfinite(weight) && weight > 0.0f;
+    }
+
+    bool HasValidMeshIndex(std::size_t meshIndex) const
+    {
+        return m_Model != nullptr && meshIndex < m_Model->Meshes.size();
+    }
+
+    bool HasValidSkeletonBoneIndex(std::size_t skeletonBoneIndex) const
+    {
+        return m_Model != nullptr &&
+               m_Model->SkeletonData &&
+               skeletonBoneIndex < m_Model->SkeletonData->bones.size();
+    }
+
+    std::size_t GetMeshVertexCount(const ModelMesh& mesh) const
+    {
+        if (!mesh.SkinWeights.empty())
+            return mesh.SkinWeights.size();
+        if (mesh.Mesh)
+            return mesh.Mesh->GetPositions().size();
+        return 0;
+    }
+
+    std::string ResolveBoneName(std::size_t skeletonBoneIndex) const
+    {
+        if (!HasValidSkeletonBoneIndex(skeletonBoneIndex))
+            return {};
+        return m_Model->SkeletonData->bones[skeletonBoneIndex].name;
     }
 
     static bool MatricesNearlyEqual(const glm::mat4& a, const glm::mat4& b, float eps = 1e-5f)
@@ -765,4 +980,5 @@ private:
     BoneInspectorResult m_Result;
     std::size_t m_SelectedBoneIndex = KomaEngine::kInvalidModelNodeIndex;
     std::size_t m_MeshCount = 0;
+    const Model* m_Model = nullptr;
 };

@@ -40,6 +40,9 @@ namespace
             case Key::F12:          return GLFW_KEY_F12;
             case Key::G:            return GLFW_KEY_G;
             case Key::H:            return GLFW_KEY_H;
+            case Key::J:            return GLFW_KEY_J;
+            case Key::K:            return GLFW_KEY_K;
+            case Key::L:            return GLFW_KEY_L;
         }
 
         return GLFW_KEY_UNKNOWN;

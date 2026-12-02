@@ -33,7 +33,10 @@ enum class Key
     F11,
     F12,
     G,
-    H
+    H,
+    J,
+    K,
+    L
 };
 
 enum class MouseButton

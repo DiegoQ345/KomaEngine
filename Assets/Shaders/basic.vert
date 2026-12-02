@@ -15,6 +15,7 @@ out vec3 v_Normal;
 out vec3 v_Tangent;
 out vec3 v_Bitangent;
 out vec4 v_PosLightSpace;
+out float v_SkinWeightDebug;
 
 void main()
 {
@@ -36,6 +37,7 @@ void main()
     v_Tangent = tangent;
     v_Bitangent = bitangent;
     v_PosLightSpace = u_LightSpaceMatrix * worldPosition;
+    v_SkinWeightDebug = 0.0;
 
     gl_Position = u_ViewProjection * worldPosition;
 }

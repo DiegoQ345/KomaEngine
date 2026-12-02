@@ -2,6 +2,7 @@
 
 #include "Material.hpp"
 #include "Mesh.hpp"
+#include "Shader.hpp"
 
 #include <glad/gl.h>
 
@@ -33,6 +34,8 @@ void Renderer::Draw(const Mesh& mesh) const
 void Renderer::Draw(const Mesh& mesh, const Material& material) const
 {
     material.Bind();
+    if (const auto& shader = material.GetShader())
+        shader->SetInt("u_DebugSkinWeightEnabled", 0);
     mesh.Draw();
     ++const_cast<Renderer*>(this)->m_DrawCallsThisFrame;
 }

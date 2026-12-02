@@ -25,6 +25,7 @@
 #include "Renderer/OpenGL/ShadowMap.hpp"
 #include "Renderer/OpenGL/SkinningMatrices.hpp"
 #include "Renderer/OpenGL/Skybox.hpp"
+#include "Renderer/OpenGL/SkinWeightDebug.hpp"
 #include "Renderer/OpenGL/Texture2D.hpp"
 
 #include <glm/vec3.hpp>
@@ -47,6 +48,160 @@
 #include <string>
 #include <utility>
 #include <vector>
+#include <array>
+#include <cstdint>
+
+namespace
+{
+    // 5x7 bitmap font, ASCII 32..126, each char 7 rows, 5 bits per row (bit 4 = leftmost).
+    static constexpr uint8_t kFont5x7[95][7] = {
+        {0x00,0x00,0x00,0x00,0x00,0x00,0x00}, // space
+        {0x04,0x04,0x04,0x04,0x04,0x00,0x04}, // !
+        {0x0A,0x0A,0x0A,0x00,0x00,0x00,0x00}, // "
+        {0x0A,0x1F,0x0A,0x0A,0x1F,0x0A,0x00}, // #
+        {0x04,0x0F,0x14,0x0E,0x05,0x1E,0x04}, // $
+        {0x18,0x19,0x02,0x04,0x08,0x13,0x03}, // %
+        {0x0C,0x12,0x14,0x08,0x15,0x12,0x0D}, // &
+        {0x0C,0x04,0x08,0x00,0x00,0x00,0x00}, // '
+        {0x02,0x04,0x08,0x08,0x08,0x04,0x02}, // (
+        {0x08,0x04,0x02,0x02,0x02,0x04,0x08}, // )
+        {0x00,0x04,0x15,0x0E,0x15,0x04,0x00}, // *
+        {0x00,0x04,0x04,0x1F,0x04,0x04,0x00}, // +
+        {0x00,0x00,0x00,0x00,0x0C,0x04,0x08}, // ,
+        {0x00,0x00,0x00,0x1F,0x00,0x00,0x00}, // -
+        {0x00,0x00,0x00,0x00,0x00,0x0C,0x0C}, // .
+        {0x00,0x01,0x02,0x04,0x08,0x10,0x00}, // /
+        {0x0E,0x11,0x13,0x15,0x19,0x11,0x0E}, // 0
+        {0x04,0x0C,0x04,0x04,0x04,0x04,0x0E}, // 1
+        {0x0E,0x11,0x01,0x02,0x04,0x08,0x1F}, // 2
+        {0x1F,0x02,0x04,0x02,0x01,0x11,0x0E}, // 3
+        {0x02,0x06,0x0A,0x12,0x1F,0x02,0x02}, // 4
+        {0x1F,0x10,0x1E,0x01,0x01,0x11,0x0E}, // 5
+        {0x06,0x08,0x10,0x1E,0x11,0x11,0x0E}, // 6
+        {0x1F,0x01,0x02,0x04,0x08,0x08,0x08}, // 7
+        {0x0E,0x11,0x11,0x0E,0x11,0x11,0x0E}, // 8
+        {0x0E,0x11,0x11,0x0F,0x01,0x02,0x0C}, // 9
+        {0x00,0x0C,0x0C,0x00,0x0C,0x0C,0x00}, // :
+        {0x00,0x0C,0x0C,0x00,0x0C,0x04,0x08}, // ;
+        {0x02,0x04,0x08,0x10,0x08,0x04,0x02}, // <
+        {0x00,0x00,0x1F,0x00,0x1F,0x00,0x00}, // =
+        {0x08,0x04,0x02,0x01,0x02,0x04,0x08}, // >
+        {0x0E,0x11,0x01,0x02,0x04,0x00,0x04}, // ?
+        {0x0E,0x11,0x01,0x0D,0x15,0x15,0x0E}, // @
+        {0x0E,0x11,0x11,0x1F,0x11,0x11,0x11}, // A
+        {0x1E,0x11,0x11,0x1E,0x11,0x11,0x1E}, // B
+        {0x0E,0x11,0x10,0x10,0x10,0x11,0x0E}, // C
+        {0x1C,0x12,0x11,0x11,0x11,0x12,0x1C}, // D
+        {0x1F,0x10,0x10,0x1E,0x10,0x10,0x1F}, // E
+        {0x1F,0x10,0x10,0x1E,0x10,0x10,0x10}, // F
+        {0x0E,0x11,0x10,0x17,0x11,0x11,0x0F}, // G
+        {0x11,0x11,0x11,0x1F,0x11,0x11,0x11}, // H
+        {0x0E,0x04,0x04,0x04,0x04,0x04,0x0E}, // I
+        {0x07,0x02,0x02,0x02,0x02,0x12,0x0C}, // J
+        {0x11,0x12,0x14,0x18,0x14,0x12,0x11}, // K
+        {0x10,0x10,0x10,0x10,0x10,0x10,0x1F}, // L
+        {0x11,0x1B,0x15,0x15,0x11,0x11,0x11}, // M
+        {0x11,0x11,0x19,0x15,0x13,0x11,0x11}, // N
+        {0x0E,0x11,0x11,0x11,0x11,0x11,0x0E}, // O
+        {0x1E,0x11,0x11,0x1E,0x10,0x10,0x10}, // P
+        {0x0E,0x11,0x11,0x11,0x15,0x12,0x0D}, // Q
+        {0x1E,0x11,0x11,0x1E,0x14,0x12,0x11}, // R
+        {0x0F,0x10,0x10,0x0E,0x01,0x01,0x1E}, // S
+        {0x1F,0x04,0x04,0x04,0x04,0x04,0x04}, // T
+        {0x11,0x11,0x11,0x11,0x11,0x11,0x0E}, // U
+        {0x11,0x11,0x11,0x11,0x11,0x0A,0x04}, // V
+        {0x11,0x11,0x11,0x15,0x15,0x15,0x0A}, // W
+        {0x11,0x11,0x0A,0x04,0x0A,0x11,0x11}, // X
+        {0x11,0x11,0x0A,0x04,0x04,0x04,0x04}, // Y
+        {0x1F,0x01,0x02,0x04,0x08,0x10,0x1F}, // Z
+        {0x0E,0x08,0x08,0x08,0x08,0x08,0x0E}, // [
+        {0x00,0x10,0x08,0x04,0x02,0x01,0x00}, // backslash
+        {0x0E,0x02,0x02,0x02,0x02,0x02,0x0E}, // ]
+        {0x04,0x0A,0x11,0x00,0x00,0x00,0x00}, // ^
+        {0x00,0x00,0x00,0x00,0x00,0x00,0x1F}, // _
+        {0x08,0x04,0x02,0x00,0x00,0x00,0x00}, // `
+        {0x00,0x00,0x0E,0x01,0x0F,0x11,0x0F}, // a
+        {0x10,0x10,0x16,0x19,0x11,0x11,0x1E}, // b
+        {0x00,0x00,0x0E,0x10,0x10,0x11,0x0E}, // c
+        {0x01,0x01,0x0D,0x13,0x11,0x11,0x0F}, // d
+        {0x00,0x00,0x0E,0x11,0x1F,0x10,0x0E}, // e
+        {0x06,0x09,0x08,0x1C,0x08,0x08,0x08}, // f
+        {0x00,0x0F,0x11,0x11,0x0F,0x01,0x0E}, // g
+        {0x10,0x10,0x16,0x19,0x11,0x11,0x11}, // h
+        {0x04,0x00,0x0C,0x04,0x04,0x04,0x0E}, // i
+        {0x02,0x00,0x06,0x02,0x02,0x12,0x0C}, // j
+        {0x10,0x10,0x12,0x14,0x18,0x14,0x12}, // k
+        {0x0C,0x04,0x04,0x04,0x04,0x04,0x0E}, // l
+        {0x00,0x00,0x1A,0x15,0x15,0x11,0x11}, // m
+        {0x00,0x00,0x16,0x19,0x11,0x11,0x11}, // n
+        {0x00,0x00,0x0E,0x11,0x11,0x11,0x0E}, // o
+        {0x00,0x00,0x1E,0x11,0x1E,0x10,0x10}, // p
+        {0x00,0x00,0x0D,0x13,0x0F,0x01,0x01}, // q
+        {0x00,0x00,0x16,0x19,0x10,0x10,0x10}, // r
+        {0x00,0x00,0x0E,0x10,0x0E,0x01,0x1E}, // s
+        {0x08,0x08,0x1C,0x08,0x08,0x09,0x06}, // t
+        {0x00,0x00,0x11,0x11,0x11,0x13,0x0D}, // u
+        {0x00,0x00,0x11,0x11,0x11,0x0A,0x04}, // v
+        {0x00,0x00,0x11,0x11,0x15,0x15,0x0A}, // w
+        {0x00,0x00,0x11,0x0A,0x04,0x0A,0x11}, // x
+        {0x00,0x00,0x11,0x11,0x0F,0x01,0x0E}, // y
+        {0x00,0x00,0x1F,0x02,0x04,0x08,0x1F}, // z
+        {0x02,0x04,0x04,0x08,0x04,0x04,0x02}, // {
+        {0x04,0x04,0x04,0x04,0x04,0x04,0x04}, // |
+        {0x08,0x04,0x04,0x02,0x04,0x04,0x08}, // }
+        {0x00,0x08,0x15,0x02,0x00,0x00,0x00}, // ~
+    };
+
+    void AddDebugChar(DebugLineRenderer& r, float x, float y, float scale, const glm::vec3& color, char c)
+    {
+        unsigned char uc = static_cast<unsigned char>(c);
+        if (uc < 32 || uc > 126) uc = '?';
+        const uint8_t* glyph = kFont5x7[uc - 32];
+        for (int row = 0; row < 7; ++row)
+        {
+            uint8_t bits = glyph[row];
+            for (int col = 0; col < 5; ++col)
+            {
+                if (bits & (1u << (4 - col)))
+                {
+                    float px = x + col * scale;
+                    float py = y + row * scale;
+                    // draw a small filled pixel as two diagonal lines forming an X? No - better draw a small box as 4 lines.
+                    // For simplicity at small scale, draw one horizontal line segment per pixel.
+                    r.AddLine(glm::vec3(px, py + scale * 0.5f, 0.0f), glm::vec3(px + scale, py + scale * 0.5f, 0.0f), color);
+                }
+            }
+        }
+    }
+
+    void AddDebugText(DebugLineRenderer& r, float x, float y, float scale, const glm::vec3& color, const std::string& text)
+    {
+        float cx = x;
+        for (char c : text)
+        {
+            if (c == '\n') { cx = x; y += scale * 8.0f; continue; }
+            AddDebugChar(r, cx, y, scale, color, c);
+            cx += scale * 6.0f;
+        }
+    }
+
+    void AddFilledRect(DebugLineRenderer& r, float x, float y, float w, float h, const glm::vec3& color)
+    {
+        // Fill with horizontal lines
+        for (float yy = y; yy < y + h; yy += 1.0f)
+        {
+            r.AddLine(glm::vec3(x, yy, 0.0f), glm::vec3(x + w, yy, 0.0f), color);
+        }
+    }
+
+    void AddRectBorder(DebugLineRenderer& r, float x, float y, float w, float h, const glm::vec3& color)
+    {
+        r.AddLine(glm::vec3(x, y, 0), glm::vec3(x + w, y, 0), color);
+        r.AddLine(glm::vec3(x + w, y, 0), glm::vec3(x + w, y + h, 0), color);
+        r.AddLine(glm::vec3(x + w, y + h, 0), glm::vec3(x, y + h, 0), color);
+        r.AddLine(glm::vec3(x, y + h, 0), glm::vec3(x, y, 0), color);
+    }
+}
 
 void Application::Run()
 {
@@ -364,8 +519,10 @@ void Application::Run()
 
     DebugLineRenderer boneDebugLines;
     DebugLineRenderer boneSelectionLines;
+    DebugLineRenderer skinWeightLegendLines;
     bool boneDebugReady = boneDebugLines.Initialize();
     bool boneSelectionReady = boneDebugReady && boneSelectionLines.Initialize();
+    bool skinWeightLegendReady = skinWeightLegendLines.Initialize();
     bool boneInspectorEnabled = false;
     bool showBoneMarkers = true;
     bool showBoneConnections = true;
@@ -373,6 +530,9 @@ void Application::Run()
     bool showSelectedBoneAxes = true;
     bool showSelectedBoneChildConnections = true;
     const float selectedBoneAxisLength = 0.06f;
+    bool skinWeightDebugEnabled = false;
+    std::vector<std::size_t> affectedSkinnedMeshes;
+    std::size_t selectedAffectedMeshCursor = 0;
     std::size_t markerStart = 0;
     std::size_t markerCount = 0;
     std::size_t connectionStart = 0;
@@ -442,7 +602,7 @@ void Application::Run()
         Logger::Info("Bone inspector debug lines: markers=" + std::to_string(markerCount / 2) +
             " connections=" + std::to_string(connectionCount / 2) +
             " axes=" + std::to_string(axisCount / 2));
-        Logger::Info("Bone inspector controls: F1 enable, F2 markers, F3 connections, F4 axes, F10 prev bone, F11 next bone, F12 bone details, G selected axes, H selected child connections");
+        Logger::Info("Bone inspector controls: F1 enable, F2 markers, F3 connections, F4 axes, F10 prev bone, F11 next bone, F12 bone details, G selected axes, H selected child connections, J skin weight debug, K prev affected mesh, L next affected mesh");
     }
 
     auto boneVecToString = [](const glm::vec3& value) {
@@ -592,6 +752,107 @@ void Application::Run()
         }
         boneSelectionLines.End();
         selectionCount = boneSelectionLines.GetVertexCount();
+    };
+
+    auto getSelectedDebugMeshIndex = [&]() -> std::size_t {
+        if (affectedSkinnedMeshes.empty())
+            return KomaEngine::kInvalidModelNodeIndex;
+        if (selectedAffectedMeshCursor >= affectedSkinnedMeshes.size())
+            selectedAffectedMeshCursor = 0;
+        return affectedSkinnedMeshes[selectedAffectedMeshCursor];
+    };
+
+    auto refreshAffectedSkinnedMeshes = [&]() {
+        const std::size_t previousMesh = getSelectedDebugMeshIndex();
+        affectedSkinnedMeshes.clear();
+        selectedAffectedMeshCursor = 0;
+        const BoneInspectorBoneInfo* selected = boneInspector.GetSelectedBone();
+        if (selected == nullptr || !characterModel)
+            return;
+        for (std::size_t mi = 0; mi < characterModel->Meshes.size(); ++mi)
+        {
+            const ModelMesh& mm = characterModel->Meshes[mi];
+            if (mm.SkinWeights.empty() || mm.BoneBindings.empty())
+                continue;
+            const auto q = boneInspector.GetSkinInfluencesForBone(mi, selected->BoneIndex);
+            if (q.IsValidQuery() && q.HasResults())
+                affectedSkinnedMeshes.push_back(mi);
+        }
+        if (previousMesh != KomaEngine::kInvalidModelNodeIndex)
+        {
+            for (std::size_t i = 0; i < affectedSkinnedMeshes.size(); ++i)
+            {
+                if (affectedSkinnedMeshes[i] == previousMesh)
+                {
+                    selectedAffectedMeshCursor = i;
+                    break;
+                }
+            }
+        }
+    };
+
+    auto getSkinWeightDebugStatus = [&]() -> std::string {
+        const BoneInspectorBoneInfo* selected = boneInspector.GetSelectedBone();
+        if (selected == nullptr)
+            return "NO_BONE_SELECTED";
+        if (affectedSkinnedMeshes.empty())
+            return "NO AFFECTED MESHES";
+        const std::size_t meshIndex = getSelectedDebugMeshIndex();
+        if (meshIndex == KomaEngine::kInvalidModelNodeIndex)
+            return "NO AFFECTED MESHES";
+        const auto q = boneInspector.GetSkinInfluencesForBone(meshIndex, selected->BoneIndex);
+        if (!q.IsValidQuery() || !q.HasResults())
+        {
+            // distinguish palette vs no influence
+            if (meshIndex < characterModel->Meshes.size())
+            {
+                bool inPalette = false;
+                for (const auto& b : characterModel->Meshes[meshIndex].BoneBindings)
+                    if (b.skeletonBoneIndex == selected->BoneIndex) { inPalette = true; break; }
+                if (!inPalette)
+                    return "BONE NOT IN GPU PALETTE";
+            }
+            return "NO INFLUENCE IN THIS MESH";
+        }
+        return "INFLUENCE FOUND";
+    };
+
+    auto logSkinWeightDebugState = [&]() {
+        const BoneInspectorBoneInfo* selected = boneInspector.GetSelectedBone();
+        const std::string boneName = selected ? selected->Name : "(none)";
+        const std::size_t boneIndex = selected ? selected->BoneIndex : KomaEngine::kInvalidModelNodeIndex;
+        const std::size_t meshIndex = getSelectedDebugMeshIndex();
+        const std::string status = getSkinWeightDebugStatus();
+        std::size_t affectedVerts = 0;
+        if (selected && meshIndex != KomaEngine::kInvalidModelNodeIndex)
+        {
+            const auto q = boneInspector.GetSkinInfluencesForBone(meshIndex, selected->BoneIndex);
+            if (q.IsValidQuery()) affectedVerts = q.Influences.size();
+        }
+        Logger::Info(
+            std::string("SkinWeightDebug: ") + (skinWeightDebugEnabled ? "ON" : "OFF") +
+            " status=" + status +
+            " meshIndex=" + (meshIndex == KomaEngine::kInvalidModelNodeIndex ? std::string("none") : std::to_string(meshIndex)) +
+            " affectedMesh=" + (affectedSkinnedMeshes.empty() ? std::string("0/0") : (std::to_string(selectedAffectedMeshCursor + 1) + "/" + std::to_string(affectedSkinnedMeshes.size()))) +
+            " boneIndex=" + std::to_string(boneIndex) +
+            " bone='" + boneName + "'" +
+            " affectedVertices=" + std::to_string(affectedVerts));
+    };
+
+    auto applySkinWeightDebug = [&]() {
+        const BoneInspectorBoneInfo* selected = boneInspector.GetSelectedBone();
+        if (!skinWeightDebugEnabled || selected == nullptr || affectedSkinnedMeshes.empty())
+        {
+            characterRenderer.SetSkinWeightDebug(false, 0, 0);
+            return;
+        }
+        const std::size_t meshIndex = getSelectedDebugMeshIndex();
+        if (meshIndex == KomaEngine::kInvalidModelNodeIndex)
+        {
+            characterRenderer.SetSkinWeightDebug(false, 0, 0);
+            return;
+        }
+        characterRenderer.SetSkinWeightDebug(true, meshIndex, selected->BoneIndex);
     };
 
     const KomaEngine::Skeleton* anticipationSkeleton = characterModel->SkeletonData.get();
@@ -828,17 +1089,26 @@ void Application::Run()
         static bool prevF12 = false;
         static bool prevG = false;
         static bool prevH = false;
+        static bool prevJ = false;
+        static bool prevK = false;
+        static bool prevLKey = false;
         const bool nowF10 = input.IsKeyPressed(Key::F10);
         const bool nowF11 = input.IsKeyPressed(Key::F11);
         const bool nowF12 = input.IsKeyPressed(Key::F12);
         const bool nowG = input.IsKeyPressed(Key::G);
         const bool nowH = input.IsKeyPressed(Key::H);
+        const bool nowJ = input.IsKeyPressed(Key::J);
+        const bool nowK = input.IsKeyPressed(Key::K);
+        const bool nowLKey = input.IsKeyPressed(Key::L);
         if (nowF10 && !prevF10)
         {
             if (boneInspector.CycleSelection(-1))
             {
                 logSelectedBone();
                 rebuildSelectionLines();
+                refreshAffectedSkinnedMeshes();
+                applySkinWeightDebug();
+                if (skinWeightDebugEnabled) logSkinWeightDebugState();
             }
         }
         if (nowF11 && !prevF11)
@@ -847,6 +1117,9 @@ void Application::Run()
             {
                 logSelectedBone();
                 rebuildSelectionLines();
+                refreshAffectedSkinnedMeshes();
+                applySkinWeightDebug();
+                if (skinWeightDebugEnabled) logSkinWeightDebugState();
             }
         }
         if (nowF12 && !prevF12)
@@ -863,11 +1136,40 @@ void Application::Run()
             Logger::Info(std::string("Selected bone child connections: ") + (showSelectedBoneChildConnections ? "ON" : "OFF"));
             rebuildSelectionLines();
         }
+        if (nowJ && !prevJ)
+        {
+            skinWeightDebugEnabled = !skinWeightDebugEnabled;
+            refreshAffectedSkinnedMeshes();
+            applySkinWeightDebug();
+            logSkinWeightDebugState();
+        }
+        if (nowK && !prevK)
+        {
+            if (!affectedSkinnedMeshes.empty())
+            {
+                if (selectedAffectedMeshCursor == 0)
+                    selectedAffectedMeshCursor = affectedSkinnedMeshes.size() - 1;
+                else
+                    --selectedAffectedMeshCursor;
+            }
+            applySkinWeightDebug();
+            if (skinWeightDebugEnabled) logSkinWeightDebugState();
+        }
+        if (nowLKey && !prevLKey)
+        {
+            if (!affectedSkinnedMeshes.empty())
+                selectedAffectedMeshCursor = (selectedAffectedMeshCursor + 1) % affectedSkinnedMeshes.size();
+            applySkinWeightDebug();
+            if (skinWeightDebugEnabled) logSkinWeightDebugState();
+        }
         prevF10 = nowF10;
         prevF11 = nowF11;
         prevF12 = nowF12;
         prevG = nowG;
         prevH = nowH;
+        prevJ = nowJ;
+        prevK = nowK;
+        prevLKey = nowLKey;
 
         if (anticipationStateChanged)
         {
@@ -1023,6 +1325,76 @@ void Application::Run()
                 boneDebugLines.DrawRange(viewProjection, axisStart, axisCount);
             if (selectionCount > 0)
                 boneSelectionLines.DrawRange(viewProjection, 0, selectionCount);
+        }
+
+        if (skinWeightDebugEnabled && skinWeightLegendReady)
+        {
+            const BoneInspectorBoneInfo* selectedBone = boneInspector.GetSelectedBone();
+            const std::size_t debugMeshIndex = getSelectedDebugMeshIndex();
+            std::string status = getSkinWeightDebugStatus();
+            if (status == "NO_BONE_SELECTED") status = "NO AFFECTED MESHES";
+            std::size_t affectedVertices = 0;
+            if (selectedBone != nullptr && debugMeshIndex != KomaEngine::kInvalidModelNodeIndex)
+            {
+                const auto q = boneInspector.GetSkinInfluencesForBone(debugMeshIndex, selectedBone->BoneIndex);
+                if (q.IsValidQuery()) affectedVertices = q.Influences.size();
+            }
+
+            skinWeightLegendLines.Begin();
+            const float panelX = 10.0f;
+            const float panelY = 10.0f;
+            const float panelW = 430.0f;
+            const float panelH = 320.0f;
+            AddFilledRect(skinWeightLegendLines, panelX, panelY, panelW, panelH, glm::vec3(0.05f, 0.05f, 0.06f));
+            AddRectBorder(skinWeightLegendLines, panelX, panelY, panelW, panelH, glm::vec3(0.8f, 0.8f, 0.8f));
+
+            float tx = panelX + 10.0f;
+            float ty = panelY + 10.0f;
+            const float s = 2.0f;
+            AddDebugText(skinWeightLegendLines, tx, ty, s, glm::vec3(1.0f, 1.0f, 1.0f), "SKIN WEIGHT VISUALIZATION");
+            ty += 24.0f;
+
+            // Gradient bar
+            const float barX = tx;
+            const float barY = ty;
+            const float barW = 260.0f;
+            const float barH = 18.0f;
+            for (int i = 0; i < static_cast<int>(barW); ++i)
+            {
+                float t = static_cast<float>(i) / (barW - 1.0f);
+                glm::vec3 c = KomaEngine::SkinWeightToHeatmapColor(t);
+                skinWeightLegendLines.AddLine(glm::vec3(barX + i, barY, 0.0f), glm::vec3(barX + i, barY + barH, 0.0f), c);
+            }
+            AddRectBorder(skinWeightLegendLines, barX, barY, barW, barH, glm::vec3(1.0f, 1.0f, 1.0f));
+            ty += 22.0f;
+            AddDebugText(skinWeightLegendLines, barX, ty, 1.5f, glm::vec3(0.2f,0.4f,1.0f), "0.00");
+            AddDebugText(skinWeightLegendLines, barX + barW * 0.25f - 12.0f, ty, 1.5f, glm::vec3(0.0f,1.0f,1.0f), "0.25");
+            AddDebugText(skinWeightLegendLines, barX + barW * 0.5f - 12.0f, ty, 1.5f, glm::vec3(0.0f,1.0f,0.0f), "0.50");
+            AddDebugText(skinWeightLegendLines, barX + barW * 0.75f - 12.0f, ty, 1.5f, glm::vec3(1.0f,1.0f,0.0f), "0.75");
+            AddDebugText(skinWeightLegendLines, barX + barW - 30.0f, ty, 1.5f, glm::vec3(1.0f,0.2f,0.2f), "1.00");
+            ty += 18.0f;
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.8f,0.8f,0.8f), "Azul=0 Cian=0.25 Verde=0.5 Amarillo=0.75 Rojo=1");
+            ty += 18.0f;
+
+            const std::string boneName = selectedBone ? selectedBone->Name : "(none)";
+            const std::string boneIdx = selectedBone ? std::to_string(selectedBone->BoneIndex) : "none";
+            const std::string meshStr = (debugMeshIndex == KomaEngine::kInvalidModelNodeIndex) ? "none" : std::to_string(debugMeshIndex);
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.8f, glm::vec3(1.0f,1.0f,1.0f), "Hueso: " + boneName + " [" + boneIdx + "]"); ty += 16.0f;
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.8f, glm::vec3(1.0f,1.0f,1.0f), "Malla: " + meshStr + "  Afectadas: " + std::to_string(affectedSkinnedMeshes.size())); ty += 16.0f;
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.8f, glm::vec3(1.0f,1.0f,0.4f), "Estado: " + status); ty += 16.0f;
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.8f, glm::vec3(1.0f,1.0f,1.0f), "Vertices con influencia: " + std::to_string(affectedVertices)); ty += 20.0f;
+
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.75f,0.75f,0.75f), "El color representa el peso del hueso seleccionado."); ty += 13.0f;
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.75f,0.75f,0.75f), "Azul significa ausencia de influencia."); ty += 18.0f;
+
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.6f,0.9f,1.0f), "J: activar/desactivar mapa"); ty += 13.0f;
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.6f,0.9f,1.0f), "K/L: malla afectada anterior/siguiente"); ty += 13.0f;
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.6f,0.9f,1.0f), "F10/F11: hueso anterior/siguiente"); ty += 13.0f;
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.6f,0.9f,1.0f), "G: ejes  H: conexiones");
+
+            skinWeightLegendLines.End();
+            const glm::mat4 ortho = glm::ortho(0.0f, static_cast<float>(m_FramebufferWidth), static_cast<float>(m_FramebufferHeight), 0.0f, -1.0f, 1.0f);
+            skinWeightLegendLines.DrawRange(ortho, 0, skinWeightLegendLines.GetVertexCount());
         }
 
         window.SwapBuffers();

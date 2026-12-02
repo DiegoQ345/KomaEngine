@@ -36,6 +36,8 @@ uniform mat4 u_ViewProjection;
 uniform mat4 u_Model;
 uniform mat4 u_LightSpaceMatrix;
 uniform int u_SkinningEnabled;
+uniform int u_DebugSkinWeightEnabled;
+uniform int u_DebugSelectedPaletteIndex;
 
 out vec2 v_UV;
 out vec3 v_WorldPos;
@@ -43,6 +45,7 @@ out vec3 v_Normal;
 out vec3 v_Tangent;
 out vec3 v_Bitangent;
 out vec4 v_PosLightSpace;
+out float v_SkinWeightDebug;
 
 void main()
 {
@@ -50,6 +53,7 @@ void main()
     vec3 skinnedNrm = a_Normal;
     vec3 skinnedTgt = a_Tangent.xyz;
     float tgtW = a_Tangent.w;
+    float debugSkinWeight = 0.0;
 
     if (u_SkinningEnabled == 1)
     {
@@ -62,6 +66,10 @@ void main()
             SkinInfluence inf = influences[r.x + i];
             Mskin += inf.weight * skinMatrices[inf.paletteIndex];
             wsum += inf.weight;
+            if (u_DebugSkinWeightEnabled == 1 && int(inf.paletteIndex) == u_DebugSelectedPaletteIndex)
+            {
+                debugSkinWeight += inf.weight;
+            }
         }
         if (wsum > 1e-6 && r.y > 0u)
         {
@@ -106,5 +114,6 @@ void main()
     v_Tangent = tangent;
     v_Bitangent = bitangent;
     v_PosLightSpace = u_LightSpaceMatrix * worldPosition;
+    v_SkinWeightDebug = clamp(debugSkinWeight, 0.0, 1.0);
     gl_Position = u_ViewProjection * worldPosition;
 }

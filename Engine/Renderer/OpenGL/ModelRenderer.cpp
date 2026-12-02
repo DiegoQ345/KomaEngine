@@ -173,6 +173,31 @@ bool ModelRenderer::UpdateSkinningData(const SkinningBuildResult& result)
     return true;
 }
 
+void ModelRenderer::SetSkinWeightDebug(bool enabled, std::size_t meshIndex, std::size_t skeletonBoneIndex)
+{
+    m_SkinWeightDebugEnabled = enabled;
+    m_SkinWeightDebugMeshIndex = meshIndex;
+    m_SkinWeightDebugBoneIndex = skeletonBoneIndex;
+}
+
+int ModelRenderer::ResolveSkinWeightDebugPaletteIndex(std::size_t meshIndex) const
+{
+    if (!m_SkinWeightDebugEnabled || meshIndex != m_SkinWeightDebugMeshIndex)
+        return -1;
+    if (!m_Model || meshIndex >= m_SkinnedGpuByMeshIndex.size())
+        return -1;
+    const auto& sk = m_SkinnedGpuByMeshIndex[meshIndex];
+    if (!sk || !sk->IsValid())
+        return -1;
+    const auto& palette = sk->GetPaletteSkeletonIndices();
+    for (std::size_t i = 0; i < palette.size(); ++i)
+    {
+        if (palette[i] == static_cast<std::uint32_t>(m_SkinWeightDebugBoneIndex))
+            return static_cast<int>(i);
+    }
+    return -1;
+}
+
 void ModelRenderer::Draw(const glm::mat4& worldTransform, Renderer& renderer) const
 {
     DrawNode(m_Model->RootNode, glm::mat4(1.0f), worldTransform, renderer);
@@ -199,6 +224,21 @@ void ModelRenderer::DrawNode(
         const bool hasSkinned = (!s_ForceDisableSkinningAB) && (meshIndex < m_SkinnedGpuByMeshIndex.size() && m_SkinnedGpuByMeshIndex[meshIndex] && m_SkinnedGpuByMeshIndex[meshIndex]->IsValid());
         if (hasSkinned && m_SkinnedBasicShader && meshIndex < m_PaletteSSBOs.size() && m_PaletteSSBOs[meshIndex] != 0)
         {
+            const bool debugMesh = m_SkinWeightDebugEnabled && meshIndex == m_SkinWeightDebugMeshIndex;
+            int debugPaletteIndex = -1;
+            if (debugMesh)
+            {
+                const auto& palette = m_SkinnedGpuByMeshIndex[meshIndex]->GetPaletteSkeletonIndices();
+                for (std::size_t i = 0; i < palette.size(); ++i)
+                {
+                    if (palette[i] == static_cast<std::uint32_t>(m_SkinWeightDebugBoneIndex))
+                    {
+                        debugPaletteIndex = static_cast<int>(i);
+                        break;
+                    }
+                }
+            }
+            const int debugEnabled = debugMesh ? 1 : 0;
             material->Bind();
             m_SkinnedBasicShader->Bind();
             m_SkinnedBasicShader->SetInt("u_UseTexture", (material->GetTexture() != nullptr) ? 1 : 0);
@@ -211,6 +251,8 @@ void ModelRenderer::DrawNode(
             m_SkinnedBasicShader->SetInt("u_NormalSampler", 1);
             m_SkinnedBasicShader->SetMat4("u_Model", rootTransform);
             m_SkinnedBasicShader->SetInt("u_SkinningEnabled", 1);
+            m_SkinnedBasicShader->SetInt("u_DebugSkinWeightEnabled", debugEnabled);
+            m_SkinnedBasicShader->SetInt("u_DebugSelectedPaletteIndex", debugPaletteIndex);
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, SkinnedMeshGpuData::kBindingRanges, m_SkinnedGpuByMeshIndex[meshIndex]->GetRangeSSBO());
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, SkinnedMeshGpuData::kBindingInfluences, m_SkinnedGpuByMeshIndex[meshIndex]->GetInfluenceSSBO());
             glBindBufferBase(GL_SHADER_STORAGE_BUFFER, SkinnedMeshGpuData::kBindingPalette, m_PaletteSSBOs[meshIndex]);
@@ -219,6 +261,7 @@ void ModelRenderer::DrawNode(
         else
         {
             material->GetShader()->Bind();
+            material->GetShader()->SetInt("u_DebugSkinWeightEnabled", 0);
             material->GetShader()->SetMat4("u_Model", finalTransform);
             renderer.Draw(*entry.Mesh, *material);
         }

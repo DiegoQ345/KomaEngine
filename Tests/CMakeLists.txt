@@ -8,6 +8,8 @@ if(KOMA_BUILD_TESTS)
         bone_inspector_test
         bone_inspector_transforms_test
         bone_inspector_axes_test
+        bone_inspector_skin_weights_test
+        skin_weight_visualization_test
     )
 
     foreach(test_target IN LISTS KOMA_TEST_TARGETS)
@@ -18,3 +20,4 @@ if(KOMA_BUILD_TESTS)
         )
     endforeach()
 endif()
+\n
