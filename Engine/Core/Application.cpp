@@ -4,6 +4,7 @@
 #include "Animation/AnimationCurve.hpp"
 #include "Animation/AnticipationModifier.hpp"
 #include "Animation/BoneInspector.hpp"
+#include "Animation/SkinWeightDiagnostics.hpp"
 #include "Animation/Pose.hpp"
 #include "Assets/AssetManager.hpp"
 #include "Assets/Import/ModelImporter.hpp"
@@ -541,6 +542,22 @@ void Application::Run()
     std::size_t axisCount = 0;
     std::size_t selectionCount = 0;
 
+    using SkinDiagNavCase = KomaEngine::SkinWeightDiagnosticNavCase;
+    std::vector<SkinDiagNavCase> skinDiagCases;
+    std::size_t skinDiagCaseCursor = 0;
+    {
+        KomaEngine::SkinWeightDiagnostics diag(1e-3f);
+        auto diagReport = diag.Analyze(*characterModel);
+        skinDiagCases = KomaEngine::BuildSkinWeightDiagnosticNavCases(diagReport);
+        Logger::Info("Skin weight diagnostics: cases=" + std::to_string(skinDiagCases.size()) +
+            " (>4=" + std::to_string(diagReport.TotalVerticesMoreThan4) +
+            ", sumOut=" + std::to_string(diagReport.VerticesWithSumOutOfTolerance.size()) +
+            ", invalid=" + std::to_string(diagReport.VerticesWithInvalidData.size()) +
+            ", bonesNoReal=" + std::to_string(diagReport.BonesWithoutRealInfluences.size()) +
+            ", bindingsNoReal=" + std::to_string(diagReport.BonesWithBindingsButNoRealInfluences.size()) +
+            ", suspicious=" + std::to_string(diagReport.SuspiciousCandidates.size()) + ")");
+    }
+
     if (boneDebugReady)
     {
         const glm::mat4 rootMatrix = scene.GetWorldMatrix(characterInst);
@@ -602,7 +619,7 @@ void Application::Run()
         Logger::Info("Bone inspector debug lines: markers=" + std::to_string(markerCount / 2) +
             " connections=" + std::to_string(connectionCount / 2) +
             " axes=" + std::to_string(axisCount / 2));
-        Logger::Info("Bone inspector controls: F1 enable, F2 markers, F3 connections, F4 axes, F10 prev bone, F11 next bone, F12 bone details, G selected axes, H selected child connections, J skin weight debug, K prev affected mesh, L next affected mesh");
+        Logger::Info("Bone inspector controls: F1 enable, F2 markers, F3 connections, F4 axes, F10 prev bone, F11 next bone, F12 bone details, G selected axes, H selected child connections, J skin weight debug, K prev affected mesh, L next affected mesh, N next diag case, M prev diag case");
     }
 
     auto boneVecToString = [](const glm::vec3& value) {
@@ -1092,6 +1109,8 @@ void Application::Run()
         static bool prevJ = false;
         static bool prevK = false;
         static bool prevLKey = false;
+        static bool prevN = false;
+        static bool prevM = false;
         const bool nowF10 = input.IsKeyPressed(Key::F10);
         const bool nowF11 = input.IsKeyPressed(Key::F11);
         const bool nowF12 = input.IsKeyPressed(Key::F12);
@@ -1100,6 +1119,8 @@ void Application::Run()
         const bool nowJ = input.IsKeyPressed(Key::J);
         const bool nowK = input.IsKeyPressed(Key::K);
         const bool nowLKey = input.IsKeyPressed(Key::L);
+        const bool nowN = input.IsKeyPressed(Key::N);
+        const bool nowM = input.IsKeyPressed(Key::M);
         if (nowF10 && !prevF10)
         {
             if (boneInspector.CycleSelection(-1))
@@ -1162,6 +1183,41 @@ void Application::Run()
             applySkinWeightDebug();
             if (skinWeightDebugEnabled) logSkinWeightDebugState();
         }
+        auto applySkinDiagCase = [&](int dir) {
+            if (skinDiagCases.empty()) {
+                Logger::Info("SkinWeightDiagNav: no navigable diagnostic results (no >4 influences, no sum out of tolerance, no invalid data, no bones without real influences, no suspicious candidates)");
+                return;
+            }
+            if (dir > 0) skinDiagCaseCursor = (skinDiagCaseCursor + 1) % skinDiagCases.size();
+            else skinDiagCaseCursor = (skinDiagCaseCursor == 0) ? (skinDiagCases.size() - 1) : (skinDiagCaseCursor - 1);
+            const SkinDiagNavCase& c = skinDiagCases[skinDiagCaseCursor];
+            if (c.BoneIndex != KomaEngine::kInvalidModelNodeIndex)
+                boneInspector.SelectBone(c.BoneIndex);
+            skinWeightDebugEnabled = true;
+            refreshAffectedSkinnedMeshes();
+            // try to select the case mesh if it is in affected meshes; otherwise keep first affected
+            if (c.HasVertex)
+            {
+                for (size_t i = 0; i < affectedSkinnedMeshes.size(); ++i)
+                {
+                    if (affectedSkinnedMeshes[i] == c.MeshIndex) { selectedAffectedMeshCursor = i; break; }
+                }
+            }
+            applySkinWeightDebug();
+            rebuildSelectionLines();
+            std::string msg = "SkinWeightDiagNav: [" + std::to_string(skinDiagCaseCursor + 1) + "/" + std::to_string(skinDiagCases.size()) + "] type=" + c.Type;
+            msg += " boneIndex=" + std::to_string(c.BoneIndex);
+            if (!c.BoneName.empty()) msg += " bone='" + c.BoneName + "'";
+            if (c.HasVertex) msg += " mesh=" + std::to_string(c.MeshIndex) + " vertex=" + std::to_string(c.VertexIndex);
+            else msg += " NO_REAL_SKIN_INFLUENCES vertex=none mesh=none";
+            if (c.HasBindings) msg += " bindingsPresent=yes meshesWithBindings=" + std::to_string(c.MeshesWithBindings) + " (binding!=real influence)";
+            else if (!c.HasVertex) msg += " bindingsPresent=no";
+            msg += " detail=" + c.Detail;
+            Logger::Info(msg);
+            logSkinWeightDebugState();
+        };
+        if (nowN && !prevN) applySkinDiagCase(1);
+        if (nowM && !prevM) applySkinDiagCase(-1);
         prevF10 = nowF10;
         prevF11 = nowF11;
         prevF12 = nowF12;
@@ -1170,6 +1226,8 @@ void Application::Run()
         prevJ = nowJ;
         prevK = nowK;
         prevLKey = nowLKey;
+        prevN = nowN;
+        prevM = nowM;
 
         if (anticipationStateChanged)
         {
@@ -1344,7 +1402,7 @@ void Application::Run()
             const float panelX = 10.0f;
             const float panelY = 10.0f;
             const float panelW = 430.0f;
-            const float panelH = 320.0f;
+            const float panelH = 360.0f;
             AddFilledRect(skinWeightLegendLines, panelX, panelY, panelW, panelH, glm::vec3(0.05f, 0.05f, 0.06f));
             AddRectBorder(skinWeightLegendLines, panelX, panelY, panelW, panelH, glm::vec3(0.8f, 0.8f, 0.8f));
 
@@ -1381,8 +1439,27 @@ void Application::Run()
             const std::string meshStr = (debugMeshIndex == KomaEngine::kInvalidModelNodeIndex) ? "none" : std::to_string(debugMeshIndex);
             AddDebugText(skinWeightLegendLines, tx, ty, 1.8f, glm::vec3(1.0f,1.0f,1.0f), "Hueso: " + boneName + " [" + boneIdx + "]"); ty += 16.0f;
             AddDebugText(skinWeightLegendLines, tx, ty, 1.8f, glm::vec3(1.0f,1.0f,1.0f), "Malla: " + meshStr + "  Afectadas: " + std::to_string(affectedSkinnedMeshes.size())); ty += 16.0f;
-            AddDebugText(skinWeightLegendLines, tx, ty, 1.8f, glm::vec3(1.0f,1.0f,0.4f), "Estado: " + status); ty += 16.0f;
-            AddDebugText(skinWeightLegendLines, tx, ty, 1.8f, glm::vec3(1.0f,1.0f,1.0f), "Vertices con influencia: " + std::to_string(affectedVertices)); ty += 20.0f;
+            const SkinDiagNavCase* currentDiagCase = (!skinDiagCases.empty()) ? &skinDiagCases[skinDiagCaseCursor % skinDiagCases.size()] : nullptr;
+            std::string displayStatus = status;
+            if (currentDiagCase != nullptr && !currentDiagCase->HasVertex)
+                displayStatus = "NO REAL SKIN INFLUENCES";
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.8f, glm::vec3(1.0f,1.0f,0.4f), "Estado: " + displayStatus); ty += 16.0f;
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.8f, glm::vec3(1.0f,1.0f,1.0f), "Vertices con influencia: " + std::to_string(affectedVertices)); ty += 16.0f;
+            std::string diagCaseStr = "DiagCase: none";
+            if (currentDiagCase != nullptr)
+            {
+                diagCaseStr = "DiagCase [" + std::to_string((skinDiagCaseCursor % skinDiagCases.size()) + 1) + "/" + std::to_string(skinDiagCases.size()) + "] " + currentDiagCase->Type;
+            }
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(1.0f,0.7f,0.4f), diagCaseStr); ty += 14.0f;
+            if (currentDiagCase != nullptr && !currentDiagCase->HasVertex)
+            {
+                AddDebugText(skinWeightLegendLines, tx, ty, 1.4f, glm::vec3(1.0f,0.5f,0.5f), "NO REAL SKIN INFLUENCES - no heatmap falso"); ty += 12.0f;
+                if (currentDiagCase->HasBindings)
+                    AddDebugText(skinWeightLegendLines, tx, ty, 1.3f, glm::vec3(1.0f,0.8f,0.6f), "Binding presente no implica influencia real"); 
+                else
+                    AddDebugText(skinWeightLegendLines, tx, ty, 1.3f, glm::vec3(1.0f,0.8f,0.6f), "Sin bindings ni influencias reales");
+                ty += 14.0f;
+            }
 
             AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.75f,0.75f,0.75f), "El color representa el peso del hueso seleccionado."); ty += 13.0f;
             AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.75f,0.75f,0.75f), "Azul significa ausencia de influencia."); ty += 18.0f;
@@ -1390,7 +1467,7 @@ void Application::Run()
             AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.6f,0.9f,1.0f), "J: activar/desactivar mapa"); ty += 13.0f;
             AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.6f,0.9f,1.0f), "K/L: malla afectada anterior/siguiente"); ty += 13.0f;
             AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.6f,0.9f,1.0f), "F10/F11: hueso anterior/siguiente"); ty += 13.0f;
-            AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.6f,0.9f,1.0f), "G: ejes  H: conexiones");
+            AddDebugText(skinWeightLegendLines, tx, ty, 1.5f, glm::vec3(0.6f,0.9f,1.0f), "G: ejes  H: conexiones  N/M: casos diag");
 
             skinWeightLegendLines.End();
             const glm::mat4 ortho = glm::ortho(0.0f, static_cast<float>(m_FramebufferWidth), static_cast<float>(m_FramebufferHeight), 0.0f, -1.0f, 1.0f);

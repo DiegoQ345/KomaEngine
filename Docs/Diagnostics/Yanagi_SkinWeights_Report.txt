@@ -1,0 +1,118 @@
+KomaEngine Skin Weight Diagnostics Report
+=========================================
+
+Model: Yanagi
+Meshes: 28
+Skinned meshes: 28
+Bones: 225
+Nodes: 251
+Tolerance: 1.000000e-03 (0.001000)
+
+Classification rules
+--------------------
+VALID: within expected criteria (e.g. sum within tolerance, <=4 influences, valid data).
+WARNING: deserves review (e.g. >4 influences, sum outside tolerance but finite/valid).
+SUSPICIOUS: possible anomaly requiring inspection (used conservatively).
+INVALID: invalid numeric data or invalid references (negative, NaN/inf weight, invalid bone index).
+REQUIRES_VISUAL_INSPECTION: cannot be determined by numeric analysis alone (section D candidates).
+
+1. Global summary
+-----------------
+Total vertices: 155568
+Vertices with influences: 155568
+Vertices without influences: 0
+Vertices with >4 influences: 0
+Vertices with sum below tolerance: 0
+Vertices with sum above tolerance: 0
+Vertices with sum near zero: 0
+Vertices within tolerance: 155568
+Vertices with invalid data: 0
+Total valid influence entries: 283522
+Bones without real influences: 11
+Bones with bindings but no real influences: 11
+Suspicious/visual-inspection candidates (section D): 0
+
+2. Per-mesh statistics
+----------------------
+Mesh 0 'Yanagi_Body_1' vertices=10462 skinEntries=10462 withInfluences=10462 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=10462 invalid=0 maxInfluences=4
+Mesh 1 'Yanagi_Body_2' vertices=10285 skinEntries=10285 withInfluences=10285 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=10285 invalid=0 maxInfluences=4
+Mesh 2 'Yanagi_Body_3' vertices=284 skinEntries=284 withInfluences=284 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=284 invalid=0 maxInfluences=1
+Mesh 3 'Yanagi_Body_T' vertices=136 skinEntries=136 withInfluences=136 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=136 invalid=0 maxInfluences=1
+Mesh 4 'Yanagi_Face' vertices=2247 skinEntries=2247 withInfluences=2247 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=2247 invalid=0 maxInfluences=3
+Mesh 5 'Yanagi_Face' vertices=420 skinEntries=420 withInfluences=420 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=420 invalid=0 maxInfluences=1
+Mesh 6 'Yanagi_HairShadow' vertices=3184 skinEntries=3184 withInfluences=3184 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=3184 invalid=0 maxInfluences=4
+Mesh 7 'Yanagi_Weapon01' vertices=3062 skinEntries=3062 withInfluences=3062 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=3062 invalid=0 maxInfluences=4
+Mesh 8 'Yanagi_Weapon02' vertices=850 skinEntries=850 withInfluences=850 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=850 invalid=0 maxInfluences=1
+Mesh 9 'Yanagi_Body_1_UV1' vertices=25810 skinEntries=25810 withInfluences=25810 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=25810 invalid=0 maxInfluences=4
+Mesh 10 'Yanagi_Body_1_UV2' vertices=11691 skinEntries=11691 withInfluences=11691 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=11691 invalid=0 maxInfluences=4
+Mesh 11 'Yanagi_Body_2_UV1' vertices=23084 skinEntries=23084 withInfluences=23084 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=23084 invalid=0 maxInfluences=4
+Mesh 12 'Yanagi_Body_2_UV2' vertices=12016 skinEntries=12016 withInfluences=12016 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=12016 invalid=0 maxInfluences=4
+Mesh 13 'Yanagi_Body_2_UV3' vertices=21498 skinEntries=21498 withInfluences=21498 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=21498 invalid=0 maxInfluences=4
+Mesh 14 'Yanagi_Body_3_UV1' vertices=660 skinEntries=660 withInfluences=660 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=660 invalid=0 maxInfluences=1
+Mesh 15 'Yanagi_Body_3_UV2' vertices=296 skinEntries=296 withInfluences=296 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=296 invalid=0 maxInfluences=1
+Mesh 16 'Yanagi_Body_T_UV1' vertices=182 skinEntries=182 withInfluences=182 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=182 invalid=0 maxInfluences=1
+Mesh 17 'Yanagi_Body_T_UV2' vertices=140 skinEntries=140 withInfluences=140 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=140 invalid=0 maxInfluences=1
+Mesh 18 'Yanagi_Face_UV1' vertices=6807 skinEntries=6807 withInfluences=6807 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=6807 invalid=0 maxInfluences=3
+Mesh 19 'Yanagi_Face_UV1' vertices=887 skinEntries=887 withInfluences=887 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=887 invalid=0 maxInfluences=1
+Mesh 20 'Yanagi_Face_UV2' vertices=2240 skinEntries=2240 withInfluences=2240 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=2240 invalid=0 maxInfluences=3
+Mesh 21 'Yanagi_Face_UV2' vertices=420 skinEntries=420 withInfluences=420 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=420 invalid=0 maxInfluences=1
+Mesh 22 'Yanagi_Face_UV3' vertices=5741 skinEntries=5741 withInfluences=5741 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=5741 invalid=0 maxInfluences=3
+Mesh 23 'Yanagi_Face_UV3' vertices=814 skinEntries=814 withInfluences=814 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=814 invalid=0 maxInfluences=1
+Mesh 24 'Yanagi_Weapon01_UV1' vertices=5740 skinEntries=5740 withInfluences=5740 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=5740 invalid=0 maxInfluences=4
+Mesh 25 'Yanagi_Weapon01_UV2' vertices=3785 skinEntries=3785 withInfluences=3785 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=3785 invalid=0 maxInfluences=4
+Mesh 26 'Yanagi_Weapon02_UV1' vertices=1634 skinEntries=1634 withInfluences=1634 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=1634 invalid=0 maxInfluences=1
+Mesh 27 'Yanagi_Weapon02_UV2' vertices=1193 skinEntries=1193 withInfluences=1193 withoutInfluences=0 >4=0 sumBelow=0 sumAbove=0 sumNearZero=0 withinTol=1193 invalid=0 maxInfluences=1
+
+3. Vertices with more than 4 influences
+---------------------------------------
+None.
+
+4. Vertices with weight sum outside tolerance / invalid sums
+-----------------------------------------------------------
+None.
+
+5. Vertices with invalid data
+-----------------------------
+None.
+
+6. Bones without real influences
+--------------------------------
+[WARNING] boneIndex=0 name='Bip001' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=3 name='Bip001 R Calf' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=47 name='Bip001 R UpperArm' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=48 name='Bip001 R Forearm' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=50 name='Bip001 Prop1' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=51 name='Ctr_Weapon1' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=79 name='Skn_R_Elbow_Fix' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=134 name='Bip001 L UpperArm' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=135 name='Bip001 L Forearm' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=153 name='Skn_L_Elbow_Fix' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=217 name='Bip001 L Calf' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+
+7. Bones with bindings but no real influences
+---------------------------------------------
+[WARNING] boneIndex=0 name='Bip001' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=3 name='Bip001 R Calf' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=47 name='Bip001 R UpperArm' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=48 name='Bip001 R Forearm' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=50 name='Bip001 Prop1' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=51 name='Ctr_Weapon1' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=79 name='Skn_R_Elbow_Fix' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=134 name='Bip001 L UpperArm' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=135 name='Bip001 L Forearm' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=153 name='Skn_L_Elbow_Fix' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+[WARNING] boneIndex=217 name='Bip001 L Calf' meshesWithBindings=28 meshesWithRealInfluences=0 totalAffectedVertices=0 totalInfluences=0
+
+8. Suspicious / requires visual inspection candidates
+-----------------------------------------------------
+None.
+
+9. Limitations
+--------------
+- Diagnosis is read-only; no SkinWeights, Skeleton, BoneBinding, or mesh data was modified.
+- Influence validity for A/B/D uses finite weight > 0 and valid skeleton bone index, consistent with existing Skin Weight queries; invalid data is reported separately.
+- Weight sum checks use configured tolerance (default 1e-3) on raw influence weights; no normalization is applied.
+- Section D uses a conservative spatial heuristic: vertex local position vs bone global bind position from NodeTable/Skeleton bind transforms. It does not prove anatomical correctness and may flag normal cross-region deformation. All D candidates are REQUIRES_VISUAL_INSPECTION unless invalid data is involved.
+- Vertex positions are in mesh local space as stored by Mesh::GetPositions(); no world/animation deformation is applied.
+
+End of report
