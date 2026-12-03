@@ -48,8 +48,8 @@ compile_commands.json
 # Documento de especificacion (local)
 prompt.md
 
-# Modelo externo de gran tamano (no versionar)
-Assets/Models/Yanagi/
+# Modelos/assets externos (no versionar)
+Assets/Models/
 Assets/Structures/
 
 .opencode/
