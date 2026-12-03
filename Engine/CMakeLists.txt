@@ -2,6 +2,8 @@ find_package(glfw3 CONFIG REQUIRED)
 find_package(glm CONFIG REQUIRED)
 find_package(assimp CONFIG REQUIRED)
 
+add_subdirectory(Rig)
+
 add_library(glad STATIC
     ${PROJECT_SOURCE_DIR}/Dependencies/GLAD/src/gl.c
 )
