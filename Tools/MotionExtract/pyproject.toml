@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "koma-motion-extract"
+version = "0.1.0"
+description = "Standalone MediaPipe Pose Landmarker video-to-NPZ extractor for KomaEngine MotionIO pipeline."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "mediapipe==1.2.3",
+  "numpy>=1.26,<3",
+  "opencv-python-headless>=4.10,<5",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+]
+
+[project.scripts]
+motion-extract = "motion_extract.cli:main"
+
+[tool.setuptools]
+packages = ["motion_extract"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"

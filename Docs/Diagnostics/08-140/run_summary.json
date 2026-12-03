@@ -1,0 +1,15 @@
+{
+  "command": "python -m motion_extract --input Docs/Diagnostics/08-139/reference/pexels_4767084_jumping_jacks.mp4 --output <temp>/jumping_jacks_full.npz --model full --model-path <08-139-cache>/pose_landmarker_full.task --device cpu",
+  "video": "Docs/Diagnostics/08-139/reference/pexels_4767084_jumping_jacks.mp4",
+  "frames_processed": 194,
+  "frames_detected": 194,
+  "frames_without_detection": 0,
+  "model": "full",
+  "device": "cpu",
+  "init_seconds": 0.3131816999994044,
+  "inference_seconds": 28.366640500000358,
+  "total_seconds": 29.326406000000134,
+  "effective_fps": 6.8390192345828735,
+  "npz_validation_errors": [],
+  "npz_schema": "koma.motionextract.mediapipe_pose@1.0.0"
+}
