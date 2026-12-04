@@ -58,6 +58,7 @@ Options:
 - `--device {cpu,gpu}` (default: `cpu`; GPU depends on MediaPipe build/runtime support)
 - `--model-path PATH` (optional): explicit local `.task` model file
 - `--no-progress`: disable progress logs
+- `--progress-format {text,jsonl}` (default: `text`): `jsonl` emits structured progress/result/error events to stdout (one JSON object per line) for process integration; human-readable messages go to stderr when relevant.
 
 The command returns non-zero on error and does not leave a partial valid NPZ output.
 

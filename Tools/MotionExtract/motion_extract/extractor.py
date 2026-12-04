@@ -74,6 +74,7 @@ def extract_video(
     device: str = "cpu",
     model_path: str | None = None,
     progress: bool = True,
+    progress_callback=None,
 ) -> dict[str, Any]:
     import mediapipe as mp
     from mediapipe.tasks import python
@@ -123,6 +124,8 @@ def extract_video(
 
         with vision.PoseLandmarker.create_from_options(options) as landmarker:
             init_seconds = time.perf_counter() - init_t0
+            if progress_callback:
+                progress_callback({"type":"progress","stage":"model_init","frames_processed":0,"frames_total":frame_count,"frames_detected":0,"frames_without_detection":0,"effective_fps":None,"message":"Model initialized"})
             infer_t0 = time.perf_counter()
             idx = 0
             while True:
@@ -173,7 +176,20 @@ def extract_video(
                 if progress and (idx % 25 == 0 or idx == frame_count):
                     elapsed = time.perf_counter() - infer_t0
                     fps_eff = idx / elapsed if elapsed > 0 else 0.0
-                    print(f"  processed {idx}/{frame_count} frames ({fps_eff:.2f} fps eff)")
+                    msg = f"processed {idx}/{frame_count} frames ({fps_eff:.2f} fps eff)"
+                    if progress_callback:
+                        progress_callback({
+                            "type": "progress",
+                            "stage": "processing",
+                            "frames_processed": idx,
+                            "frames_total": frame_count,
+                            "frames_detected": frames_detected,
+                            "frames_without_detection": idx - frames_detected,
+                            "effective_fps": fps_eff,
+                            "message": msg,
+                        })
+                    else:
+                        print(f"  {msg}")
 
             infer_seconds = time.perf_counter() - infer_t0
         total_seconds = time.perf_counter() - t0
@@ -188,6 +204,8 @@ def extract_video(
 
         backend_version = getattr(mp, "__version__", "unknown")
         duration_seconds = len(frames) / fps
+        if progress_callback:
+            progress_callback({"type":"progress","stage":"complete","frames_processed":len(frames),"frames_total":frame_count,"frames_detected":frames_detected,"frames_without_detection":len(frames)-frames_detected,"effective_fps":(len(frames)/infer_seconds) if infer_seconds>0 else None,"message":"Extraction complete"})
         result = {
             "frames": frames,
             "metadata": {

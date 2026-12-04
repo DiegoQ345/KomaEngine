@@ -91,4 +91,136 @@ if(KOMA_BUILD_TESTS)
     add_test(NAME KomaEngineRigSerReader COMMAND KomaEngineRigSerProcess --read "${CMAKE_CURRENT_BINARY_DIR}/ser_process.json")
     set_tests_properties(KomaEngineRigSerWriter PROPERTIES FIXTURES_SETUP serproc LABELS "pure;rig;serialization")
     set_tests_properties(KomaEngineRigSerReader PROPERTIES FIXTURES_REQUIRED serproc LABELS "pure;rig;serialization")
+
+    # 08-136 SkeletonProfile independence (pure, no window/GL/Assimp/Assets/Renderer/Editor)
+    add_executable(KomaEngineRigIndependenceTests
+        Pure/Rig/skeleton_profile_independence_test.cpp
+    )
+    target_compile_features(KomaEngineRigIndependenceTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineRigIndependenceTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineRigIndependenceTests PRIVATE KomaEngineRig)
+    add_test(NAME KomaEngineRigIndependenceTests COMMAND KomaEngineRigIndependenceTests)
+    set_tests_properties(KomaEngineRigIndependenceTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;rig;independence"
+    )
+
+    # 08-137 MotionClip canonical data model (pure, no window/GL/Assimp/Assets/Renderer/external formats)
+    add_executable(KomaEngineMotionClipTests
+        Pure/Animation/motion_clip_test.cpp
+    )
+    target_compile_features(KomaEngineMotionClipTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineMotionClipTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineMotionClipTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineMotionClipTests COMMAND KomaEngineMotionClipTests)
+    set_tests_properties(KomaEngineMotionClipTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;motion"
+    )
+
+    # 08-138 MotionIO interfaces/registry/dummies (pure, no external tools/formats)
+    add_executable(KomaEngineMotionIOTests
+        Pure/MotionIO/motion_io_test.cpp
+    )
+    target_compile_features(KomaEngineMotionIOTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineMotionIOTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineMotionIOTests PRIVATE KomaEngineMotionIO)
+    add_test(NAME KomaEngineMotionIOTests COMMAND KomaEngineMotionIOTests)
+    set_tests_properties(KomaEngineMotionIOTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;motionio"
+    )
+
+    # 08-141 External process backend / NPZ import / MotionClip conversion
+    add_executable(KomaEngineMotionExtractTestHelper
+        Pure/MotionIO/motion_extract_test_helper.cpp
+    )
+    target_compile_features(KomaEngineMotionExtractTestHelper PRIVATE cxx_std_20)
+
+    add_executable(KomaEngineMotionExtractBackendTests
+        Pure/MotionIO/motion_extract_backend_test.cpp
+    )
+    target_compile_features(KomaEngineMotionExtractBackendTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineMotionExtractBackendTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineMotionExtractBackendTests PRIVATE KomaEngineMotionIO glm::glm)
+    target_compile_definitions(KomaEngineMotionExtractBackendTests PRIVATE
+        KOMA_MOTION_TEST_HELPER_PATH="$<TARGET_FILE:KomaEngineMotionExtractTestHelper>"
+    )
+    add_test(NAME KomaEngineMotionExtractBackendTests COMMAND KomaEngineMotionExtractBackendTests)
+    set_tests_properties(KomaEngineMotionExtractBackendTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;motionio;motionextract"
+    )
+
+    # 08-141.1 Real end-to-end diagnostic (requires configured Python/MediaPipe env; not default CTest).
+    add_executable(KomaEngineMotionExtractRealE2E
+        Pure/MotionIO/motion_extract_real_e2e.cpp
+    )
+    target_compile_features(KomaEngineMotionExtractRealE2E PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineMotionExtractRealE2E PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineMotionExtractRealE2E PRIVATE KomaEngineMotionIO glm::glm)
+
+    # 08-143 BVH parser/import/adapter
+    add_executable(KomaEngineBvhMotionIOTests
+        Pure/MotionIO/bvh_motion_io_test.cpp
+    )
+    target_compile_features(KomaEngineBvhMotionIOTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineBvhMotionIOTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineBvhMotionIOTests PRIVATE KomaEngineMotionIO glm::glm)
+    add_test(NAME KomaEngineBvhMotionIOTests COMMAND KomaEngineBvhMotionIOTests)
+    set_tests_properties(KomaEngineBvhMotionIOTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;motionio;bvh"
+    )
+
+    # 08-145 Coordinate normalization
+    add_executable(KomaEngineMotionNormalizationTests
+        Pure/MotionIO/motion_normalization_test.cpp
+    )
+    target_compile_features(KomaEngineMotionNormalizationTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineMotionNormalizationTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineMotionNormalizationTests PRIVATE KomaEngineMotionIO glm::glm)
+    add_test(NAME KomaEngineMotionNormalizationTests COMMAND KomaEngineMotionNormalizationTests)
+    set_tests_properties(KomaEngineMotionNormalizationTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;motionio;normalization"
+    )
+
+    # 08-144 GLB/Assimp -> MotionClip adapter (uses Engine/ModelImporter/Assimp)
+    add_executable(KomaEngineGlbMotionIOTests
+        Pure/MotionIO/glb_motion_io_test.cpp
+    )
+    target_compile_features(KomaEngineGlbMotionIOTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineGlbMotionIOTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+        ${PROJECT_SOURCE_DIR}/Dependencies/GLAD/include
+    )
+    target_link_libraries(KomaEngineGlbMotionIOTests PRIVATE Engine glm::glm)
+    add_test(NAME KomaEngineGlbMotionIOTests COMMAND KomaEngineGlbMotionIOTests)
+    set_tests_properties(KomaEngineGlbMotionIOTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "motionio;glb;assets"
+    )
 endif()

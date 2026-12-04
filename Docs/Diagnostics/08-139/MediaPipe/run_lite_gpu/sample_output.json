@@ -1,0 +1,31 @@
+{
+  "model": "pose_landmarker_lite.task",
+  "mode": "gpu",
+  "summary": {
+    "model": "pose_landmarker_lite.task",
+    "mode": "gpu",
+    "video": "pexels_4767084_jumping_jacks.mp4",
+    "width": 3840,
+    "height": 2160,
+    "fps": 29.97002997002997,
+    "total_frames_video": 194,
+    "frames_processed": 0,
+    "frames_detected": 0,
+    "frames_without_detection": 0,
+    "errors_count": 1,
+    "init_seconds": 0.04606369999964954,
+    "inference_seconds": 0.0,
+    "total_seconds": 0.046065700000326615,
+    "avg_seconds_per_frame": null,
+    "effective_fps": null,
+    "peak_rss_bytes": 87085056,
+    "peak_vram_bytes": 1119879168.0,
+    "errors": [
+      {
+        "stage": "init/run",
+        "error": "ValidatedGraphConfig Initialization failed.\nImageCloneCalculator: GPU processing is disabled in build flags\nInferenceCalculatorLiteRt: InferenceCalculatorLiteRt was built without GPU support. Request the CPU accelerator instead."
+      }
+    ]
+  },
+  "frames_sample": []
+}

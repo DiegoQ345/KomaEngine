@@ -1,0 +1,19 @@
+{
+  "tool": "MMPose MMPoseInferencer pose3d=human3d",
+  "device": "cpu",
+  "video": "pexels_4767084_jumping_jacks.mp4",
+  "frames_processed": 194,
+  "frames_detected": 194,
+  "frames_without_detection": 0,
+  "errors_count": 0,
+  "init_seconds": 2.8489638999999443,
+  "inference_seconds": 286.30751840000084,
+  "total_seconds": 298.38009299999976,
+  "avg_seconds_per_frame": 1.4758119505154683,
+  "effective_fps": 0.6775931036814834,
+  "peak_rss_bytes": 1654370304,
+  "peak_vram_bytes": 4159700992.0,
+  "peak_vram_note": "global nvidia-smi system sample; not process-isolated",
+  "model_info": {},
+  "errors": []
+}

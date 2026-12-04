@@ -1,0 +1,1 @@
+﻿{"tool":"WHAM","executed_on_reference_video":false,"status":"blocked","blockers":["SMPL/SMPLify model registration required","DPVO/DROID-SLAM/ViTPose dependency complexity","End-to-end execution not run on target hardware"],"measured":{}}

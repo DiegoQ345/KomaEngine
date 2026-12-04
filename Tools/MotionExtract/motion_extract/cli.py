@@ -27,6 +27,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--device", default="cpu", choices=["cpu", "gpu"], help="Execution device (default: cpu).")
     p.add_argument("--model-path", default=None, help="Optional explicit path to a MediaPipe .task model file.")
     p.add_argument("--no-progress", action="store_true", help="Disable per-frame progress output.")
+    p.add_argument("--progress-format", default="text", choices=["text", "jsonl"], help="Progress output format (default: text). jsonl emits structured events to stdout.")
     return p
 
 
@@ -49,19 +50,31 @@ def validate_args(args: argparse.Namespace) -> None:
             raise CLIError(f"Model path is not a file: {mp}")
 
 
+def _emit_jsonl(obj: dict) -> None:
+    import json as _json
+    print(_json.dumps(obj, ensure_ascii=False), flush=True)
+
+
 def run(args: argparse.Namespace) -> int:
     validate_args(args)
     out = Path(args.output)
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    print(f"MotionExtract: input={args.input}")
-    print(f"  model={args.model} device={args.device}")
+    jsonl = getattr(args, "progress_format", "text") == "jsonl"
+    cb = _emit_jsonl if jsonl else None
+    if jsonl:
+        _emit_jsonl({"type":"progress","stage":"start","message":"MotionExtract start","input":str(args.input),"output":str(out),"model":args.model,"device":args.device})
+    else:
+        print(f"MotionExtract: input={args.input}")
+        print(f"  model={args.model} device={args.device}")
+
     result = extract_video(
         args.input,
         model_variant=args.model,
         device=args.device,
         model_path=args.model_path,
         progress=not args.no_progress,
+        progress_callback=cb,
     )
 
     write_npz(result, out)
@@ -69,15 +82,28 @@ def run(args: argparse.Namespace) -> int:
 
     meta = result["metadata"]
     extra = meta.get("extra", {})
-    print("Extraction complete")
-    print(f"  output: {out}")
-    print(f"  frames_processed: {meta['frames_processed']}")
-    print(f"  frames_detected: {meta['frames_detected']}")
-    print(f"  frames_without_detection: {meta['frames_without_detection']}")
-    print(f"  init_seconds: {extra.get('init_seconds')}")
-    print(f"  inference_seconds: {extra.get('inference_seconds')}")
-    print(f"  total_seconds: {extra.get('total_seconds')}")
-    print(f"  effective_fps: {extra.get('effective_fps')}")
+    summary = {
+        "output": str(out),
+        "frames_processed": meta["frames_processed"],
+        "frames_detected": meta["frames_detected"],
+        "frames_without_detection": meta["frames_without_detection"],
+        "init_seconds": extra.get("init_seconds"),
+        "inference_seconds": extra.get("inference_seconds"),
+        "total_seconds": extra.get("total_seconds"),
+        "effective_fps": extra.get("effective_fps"),
+    }
+    if jsonl:
+        _emit_jsonl({"type":"result","stage":"complete","ok":True, **summary})
+    else:
+        print("Extraction complete")
+        print(f"  output: {out}")
+        print(f"  frames_processed: {meta['frames_processed']}")
+        print(f"  frames_detected: {meta['frames_detected']}")
+        print(f"  frames_without_detection: {meta['frames_without_detection']}")
+        print(f"  init_seconds: {extra.get('init_seconds')}")
+        print(f"  inference_seconds: {extra.get('inference_seconds')}")
+        print(f"  total_seconds: {extra.get('total_seconds')}")
+        print(f"  effective_fps: {extra.get('effective_fps')}")
     return 0
 
 
@@ -87,11 +113,17 @@ def main(argv: list[str] | None = None) -> int:
     try:
         return run(args)
     except (CLIError, ExtractionError, NPZWriteError, ValueError) as e:
+        jsonl = getattr(args, "progress_format", "text") == "jsonl"
+        if jsonl:
+            _emit_jsonl({"type":"error","stage":"error","ok":False,"error":str(e)})
         print(f"ERROR: {e}", file=sys.stderr)
         return 2
     except KeyboardInterrupt:
         print("ERROR: interrupted", file=sys.stderr)
         return 130
     except Exception as e:
+        jsonl = getattr(args, "progress_format", "text") == "jsonl"
+        if jsonl:
+            _emit_jsonl({"type":"error","stage":"error","ok":False,"error":str(e)})
         print(f"ERROR: unexpected failure: {e}", file=sys.stderr)
         return 1

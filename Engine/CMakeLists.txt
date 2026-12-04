@@ -3,6 +3,8 @@ find_package(glm CONFIG REQUIRED)
 find_package(assimp CONFIG REQUIRED)
 
 add_subdirectory(Rig)
+add_subdirectory(Animation)
+add_subdirectory(MotionIO)
 
 add_library(glad STATIC
     ${PROJECT_SOURCE_DIR}/Dependencies/GLAD/src/gl.c
@@ -41,6 +43,7 @@ add_library(Engine STATIC
     Renderer/OpenGL/Texture2D.cpp
     Renderer/OpenGL/VertexArray.cpp
     Renderer/OpenGL/VertexBuffer.cpp
+    MotionIO/GlbMotionAdapter.cpp
 )
 
 target_include_directories(Engine PRIVATE
@@ -55,6 +58,7 @@ target_link_libraries(Engine
     PUBLIC
         glfw
         glm::glm
+        KomaEngineMotionIO
     PRIVATE
         glad
         assimp::assimp

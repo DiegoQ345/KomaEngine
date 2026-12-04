@@ -1,0 +1,21 @@
+{
+  "model": "pose_landmarker_heavy.task",
+  "mode": "cpu",
+  "video": "pexels_4767084_jumping_jacks.mp4",
+  "width": 3840,
+  "height": 2160,
+  "fps": 29.97002997002997,
+  "total_frames_video": 194,
+  "frames_processed": 194,
+  "frames_detected": 194,
+  "frames_without_detection": 0,
+  "errors_count": 0,
+  "init_seconds": 0.2286742000032973,
+  "inference_seconds": 33.49308949999977,
+  "total_seconds": 34.31161129999964,
+  "avg_seconds_per_frame": 0.1726447912371122,
+  "effective_fps": 5.7922396200565895,
+  "peak_rss_bytes": 694517760,
+  "peak_vram_bytes": 1286602752.0,
+  "errors": []
+}
