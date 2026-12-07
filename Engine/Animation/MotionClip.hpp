@@ -91,6 +91,9 @@ namespace KomaEngine::Animation
         std::optional<double> MetersPerUnit;
         MetadataProvenance UnitProvenance = MetadataProvenance::Unknown;
         MetadataProvenance ScaleProvenance = MetadataProvenance::Unknown;
+        // Explicit normalization state guards (08-146). Do not infer from numeric values alone.
+        bool NormalizedToMeters = false;
+        bool BodyScaleApplied = false;
     };
 
     // --- Motion capabilities ---

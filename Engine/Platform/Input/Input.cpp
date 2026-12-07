@@ -45,6 +45,12 @@ namespace
             case Key::L:            return GLFW_KEY_L;
             case Key::N:            return GLFW_KEY_N;
             case Key::M:            return GLFW_KEY_M;
+            case Key::I:            return GLFW_KEY_I;
+            case Key::P:            return GLFW_KEY_P;
+            case Key::R:            return GLFW_KEY_R;
+            case Key::T:            return GLFW_KEY_T;
+            case Key::Y:            return GLFW_KEY_Y;
+            case Key::U:            return GLFW_KEY_U;
         }
 
         return GLFW_KEY_UNKNOWN;

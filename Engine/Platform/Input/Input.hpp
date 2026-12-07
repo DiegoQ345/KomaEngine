@@ -38,7 +38,13 @@ enum class Key
     K,
     L,
     N,
-    M
+    M,
+    I,
+    P,
+    R,
+    T,
+    Y,
+    U
 };
 
 enum class MouseButton

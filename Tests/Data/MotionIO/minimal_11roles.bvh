@@ -1,0 +1,115 @@
+HIERARCHY
+ROOT Hips
+{
+    OFFSET 0 0 0
+    CHANNELS 6 Xposition Yposition Zposition Zrotation Xrotation Yrotation
+    JOINT Spine
+    {
+        OFFSET 0 10 0
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        JOINT Neck
+        {
+            OFFSET 0 10 0
+            CHANNELS 3 Zrotation Xrotation Yrotation
+            JOINT Head
+            {
+                OFFSET 0 5 0
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                End Site
+                {
+                    OFFSET 0 5 0
+                }
+            }
+        }
+        JOINT LeftClavicle
+        {
+            OFFSET 3 8 0
+            CHANNELS 3 Zrotation Xrotation Yrotation
+            JOINT LeftShoulder
+            {
+                OFFSET 5 0 0
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                JOINT LeftElbow
+                {
+                    OFFSET 10 0 0
+                    CHANNELS 3 Zrotation Xrotation Yrotation
+                    JOINT LeftWrist
+                    {
+                        OFFSET 10 0 0
+                        CHANNELS 3 Zrotation Xrotation Yrotation
+                        End Site
+                        {
+                            OFFSET 3 0 0
+                        }
+                    }
+                }
+            }
+        }
+        JOINT RightClavicle
+        {
+            OFFSET -3 8 0
+            CHANNELS 3 Zrotation Xrotation Yrotation
+            JOINT RightShoulder
+            {
+                OFFSET -5 0 0
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                JOINT RightElbow
+                {
+                    OFFSET -10 0 0
+                    CHANNELS 3 Zrotation Xrotation Yrotation
+                    JOINT RightWrist
+                    {
+                        OFFSET -10 0 0
+                        CHANNELS 3 Zrotation Xrotation Yrotation
+                        End Site
+                        {
+                            OFFSET -3 0 0
+                        }
+                    }
+                }
+            }
+        }
+    }
+    JOINT LeftHip
+    {
+        OFFSET 3 -2 0
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        JOINT LeftKnee
+        {
+            OFFSET 0 -15 0
+            CHANNELS 3 Zrotation Xrotation Yrotation
+            JOINT LeftAnkle
+            {
+                OFFSET 0 -15 0
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                End Site
+                {
+                    OFFSET 0 -2 3
+                }
+            }
+        }
+    }
+    JOINT RightHip
+    {
+        OFFSET -3 -2 0
+        CHANNELS 3 Zrotation Xrotation Yrotation
+        JOINT RightKnee
+        {
+            OFFSET 0 -15 0
+            CHANNELS 3 Zrotation Xrotation Yrotation
+            JOINT RightAnkle
+            {
+                OFFSET 0 -15 0
+                CHANNELS 3 Zrotation Xrotation Yrotation
+                End Site
+                {
+                    OFFSET 0 -2 3
+                }
+            }
+        }
+    }
+}
+MOTION
+Frames: 1
+Frame Time: 0.0333333
+0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0 0.0

@@ -16,6 +16,9 @@ set(KOMA_MOTIONIO_SOURCES
     BvhParser.cpp
     BvhImport.cpp
     MotionNormalization.cpp
+    MotionEdit.cpp
+    MotionClipSerializer.cpp
+    SourceProfile.cpp
 )
 
 add_library(KomaEngineMotionIO STATIC ${KOMA_MOTIONIO_SOURCES})

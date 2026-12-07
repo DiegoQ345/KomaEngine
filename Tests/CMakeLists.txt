@@ -14,6 +14,7 @@ if(KOMA_BUILD_TESTS)
         rig_conventions_test
         reference_pose_test
         reference_pose_comparison_test
+        two_bone_ik_yanagi_test
     )
 
     foreach(test_target IN LISTS KOMA_TEST_TARGETS)
@@ -124,6 +125,151 @@ if(KOMA_BUILD_TESTS)
         LABELS "pure;animation;motion"
     )
 
+    # 08-151 SemanticPose (role-keyed pose, pure)
+    add_executable(KomaEngineSemanticPoseTests
+        Pure/Animation/semantic_pose_test.cpp
+    )
+    target_compile_features(KomaEngineSemanticPoseTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineSemanticPoseTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineSemanticPoseTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineSemanticPoseTests COMMAND KomaEngineSemanticPoseTests)
+    set_tests_properties(KomaEngineSemanticPoseTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
+
+    # 08-152 SemanticPose retargeting from BVH/GLB local rotations (pure, deterministic)
+    add_executable(KomaEngineSemanticPoseRetargetTests
+        Pure/Animation/semantic_pose_retarget_test.cpp
+    )
+    target_compile_features(KomaEngineSemanticPoseRetargetTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineSemanticPoseRetargetTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineSemanticPoseRetargetTests PRIVATE glm::glm KomaEngineRig KomaEngineMotionIO)
+    add_test(NAME KomaEngineSemanticPoseRetargetTests COMMAND KomaEngineSemanticPoseRetargetTests)
+    set_tests_properties(KomaEngineSemanticPoseRetargetTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;motionio;retarget"
+    )
+
+    # 08-153 Position-based retargeting (3D positions -> SemanticPose local deltas, pure)
+    add_executable(KomaEnginePositionRetargetTests
+        Pure/Animation/position_retarget_test.cpp
+    )
+    target_compile_features(KomaEnginePositionRetargetTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEnginePositionRetargetTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEnginePositionRetargetTests PRIVATE glm::glm KomaEngineRig KomaEngineMotionIO)
+    add_test(NAME KomaEnginePositionRetargetTests COMMAND KomaEnginePositionRetargetTests)
+    set_tests_properties(KomaEnginePositionRetargetTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;motionio;retarget"
+    )
+
+    # 08-154 Motion proportion/segment-length adjustment (pure)
+    add_executable(KomaEngineProportionAdjustTests
+        Pure/Animation/proportion_adjust_test.cpp
+    )
+    target_compile_features(KomaEngineProportionAdjustTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineProportionAdjustTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineProportionAdjustTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineProportionAdjustTests COMMAND KomaEngineProportionAdjustTests)
+    set_tests_properties(KomaEngineProportionAdjustTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;retarget"
+    )
+
+    # 08-155 Root motion control (pure)
+    add_executable(KomaEngineRootMotionTests
+        Pure/Animation/root_motion_test.cpp
+        ${PROJECT_SOURCE_DIR}/Engine/Core/Transform.cpp
+    )
+    target_compile_features(KomaEngineRootMotionTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineRootMotionTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineRootMotionTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineRootMotionTests COMMAND KomaEngineRootMotionTests)
+    set_tests_properties(KomaEngineRootMotionTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;retarget"
+    )
+
+    # 08-156 Two-Bone IK (pure, semantic)
+    add_executable(KomaEngineTwoBoneIKTests
+        Pure/Animation/two_bone_ik_test.cpp
+    )
+    target_compile_features(KomaEngineTwoBoneIKTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineTwoBoneIKTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineTwoBoneIKTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineTwoBoneIKTests COMMAND KomaEngineTwoBoneIKTests)
+    set_tests_properties(KomaEngineTwoBoneIKTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
+
+    # 08-157 Semantic constraints (pure)
+    add_executable(KomaEngineSemanticConstraintsTests
+        Pure/Animation/semantic_constraints_test.cpp
+    )
+    target_compile_features(KomaEngineSemanticConstraintsTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineSemanticConstraintsTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineSemanticConstraintsTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineSemanticConstraintsTests COMMAND KomaEngineSemanticConstraintsTests)
+    set_tests_properties(KomaEngineSemanticConstraintsTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
+
+    # 08-158 Leg IK / ground contact (pure)
+    add_executable(KomaEngineLegIKTests
+        Pure/Animation/leg_ik_test.cpp
+    )
+    target_compile_features(KomaEngineLegIKTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineLegIKTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineLegIKTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineLegIKTests COMMAND KomaEngineLegIKTests)
+    set_tests_properties(KomaEngineLegIKTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
+
+    # 08-159 Mobility layer (semantic motion sources + controller/mixer, pure)
+    add_executable(KomaEngineMobilityLayerTests
+        Pure/Animation/mobility_layer_test.cpp
+    )
+    target_compile_features(KomaEngineMobilityLayerTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineMobilityLayerTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineMobilityLayerTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineMobilityLayerTests COMMAND KomaEngineMobilityLayerTests)
+    set_tests_properties(KomaEngineMobilityLayerTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
+
     # 08-138 MotionIO interfaces/registry/dummies (pure, no external tools/formats)
     add_executable(KomaEngineMotionIOTests
         Pure/MotionIO/motion_io_test.cpp
@@ -205,6 +351,86 @@ if(KOMA_BUILD_TESTS)
     set_tests_properties(KomaEngineMotionNormalizationTests PROPERTIES
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
         LABELS "pure;motionio;normalization"
+    )
+
+    # 08-146 Units/body scale/temporal resampling
+    add_executable(KomaEngineMotionTemporalScaleTests
+        Pure/MotionIO/motion_temporal_scale_test.cpp
+    )
+    target_compile_features(KomaEngineMotionTemporalScaleTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineMotionTemporalScaleTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineMotionTemporalScaleTests PRIVATE KomaEngineMotionIO glm::glm)
+    add_test(NAME KomaEngineMotionTemporalScaleTests COMMAND KomaEngineMotionTemporalScaleTests)
+    set_tests_properties(KomaEngineMotionTemporalScaleTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;motionio;normalization;resampling"
+    )
+
+    # 08-147 Motion cleanup/correction
+    add_executable(KomaEngineMotionCleanupTests
+        Pure/MotionIO/motion_cleanup_test.cpp
+    )
+    target_compile_features(KomaEngineMotionCleanupTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineMotionCleanupTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineMotionCleanupTests PRIVATE KomaEngineMotionIO glm::glm)
+    add_test(NAME KomaEngineMotionCleanupTests COMMAND KomaEngineMotionCleanupTests)
+    set_tests_properties(KomaEngineMotionCleanupTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;motionio;cleanup"
+    )
+
+    # 08-148 Motion edit/inspection non-destructive operations
+    add_executable(KomaEngineMotionEditTests
+        Pure/MotionIO/motion_edit_test.cpp
+    )
+    target_compile_features(KomaEngineMotionEditTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineMotionEditTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineMotionEditTests PRIVATE KomaEngineMotionIO glm::glm)
+    add_test(NAME KomaEngineMotionEditTests COMMAND KomaEngineMotionEditTests)
+    set_tests_properties(KomaEngineMotionEditTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;motionio;edit"
+    )
+
+    # 08-149 MotionClip internal binary format (.komamotion)
+    add_executable(KomaEngineMotionClipSerializerTests
+        Pure/MotionIO/motion_clip_serializer_test.cpp
+    )
+    target_compile_features(KomaEngineMotionClipSerializerTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineMotionClipSerializerTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineMotionClipSerializerTests PRIVATE KomaEngineMotionIO glm::glm)
+    add_test(NAME KomaEngineMotionClipSerializerTests COMMAND KomaEngineMotionClipSerializerTests)
+    set_tests_properties(KomaEngineMotionClipSerializerTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;motionio;serialization"
+    )
+
+    # 08-150 SourceProfile (source joint -> semantic role mapping)
+    add_executable(KomaEngineSourceProfileTests
+        Pure/MotionIO/source_profile_test.cpp
+    )
+    target_compile_features(KomaEngineSourceProfileTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineSourceProfileTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineSourceProfileTests PRIVATE KomaEngineMotionIO glm::glm)
+    add_test(NAME KomaEngineSourceProfileTests COMMAND KomaEngineSourceProfileTests)
+    set_tests_properties(KomaEngineSourceProfileTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;motionio;rig;mapping"
     )
 
     # 08-144 GLB/Assimp -> MotionClip adapter (uses Engine/ModelImporter/Assimp)
