@@ -1,4 +1,4 @@
-﻿# Tests del motor KomaEngine.
+# Tests del motor KomaEngine.
 # Se activan con: cmake -S . -B build/tests -DKOMA_BUILD_TESTS=ON
 option(KOMA_BUILD_TESTS "Compilar las pruebas del motor" OFF)
 
@@ -15,6 +15,7 @@ if(KOMA_BUILD_TESTS)
         reference_pose_test
         reference_pose_comparison_test
         two_bone_ik_yanagi_test
+        rig_semantic_pose_extractor_test
     )
 
     foreach(test_target IN LISTS KOMA_TEST_TARGETS)
@@ -22,8 +23,15 @@ if(KOMA_BUILD_TESTS)
         target_link_libraries(${test_target} PRIVATE Engine)
         target_include_directories(${test_target} PRIVATE
             ${PROJECT_SOURCE_DIR}/Dependencies/GLAD/include
+            ${PROJECT_SOURCE_DIR}/Tests
         )
     endforeach()
+
+    add_test(NAME KomaEngineRigSemanticPoseExtractorTests COMMAND rig_semantic_pose_extractor_test)
+    set_tests_properties(KomaEngineRigSemanticPoseExtractorTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
 
     # Pure logic tests (no window, no GLFW, no GLAD, no OpenGL context).
     find_package(glm CONFIG REQUIRED)
@@ -266,6 +274,22 @@ if(KOMA_BUILD_TESTS)
     target_link_libraries(KomaEngineMobilityLayerTests PRIVATE glm::glm KomaEngineRig)
     add_test(NAME KomaEngineMobilityLayerTests COMMAND KomaEngineMobilityLayerTests)
     set_tests_properties(KomaEngineMobilityLayerTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
+
+    # 08-160 Motion sources (imported/procedural/manual, pure)
+    add_executable(KomaEngineMotionSourcesTests
+        Pure/Animation/motion_sources_test.cpp
+    )
+    target_compile_features(KomaEngineMotionSourcesTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineMotionSourcesTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineMotionSourcesTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineMotionSourcesTests COMMAND KomaEngineMotionSourcesTests)
+    set_tests_properties(KomaEngineMotionSourcesTests PROPERTIES
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
         LABELS "pure;animation;rig"
     )
