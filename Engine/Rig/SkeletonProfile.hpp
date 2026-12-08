@@ -8,6 +8,7 @@
 #include "DeformationChain.hpp"
 #include "SecondaryMotionGroup.hpp"
 #include "SemanticRole.hpp"
+#include "SkeletonSocket.hpp"
 
 #include <cmath>
 #include <cstddef>
@@ -89,6 +90,9 @@ namespace KomaEngine::Rig
 
         // 08-171: Secondary motion groups (config only, no solver). Old profiles: empty.
         std::vector<SecondaryMotionGroup> SecondaryMotionGroups;
+
+        // 08-174: Sockets (local anchor points attached to bone/semantic role). Old profiles: empty.
+        std::vector<SkeletonSocket> Sockets;
 
         SkeletonProfile() = default;
 
@@ -829,6 +833,89 @@ namespace KomaEngine::Rig
             return result;
         }
 
+        // --- Sockets (08-174) ---
+        // Identity by stable Id. Reference: BoneRef or SemanticRoleKey (variant).
+        // No runtime global cache. Global is evaluated on demand from current pose.
+        const SkeletonSocket* FindSocket(std::string_view id) const
+        {
+            for (const auto& s : Sockets) if (s.Id == id) return &s;
+            return nullptr;
+        }
+        SkeletonSocket* FindSocket(std::string_view id)
+        {
+            for (auto& s : Sockets) if (s.Id == id) return &s;
+            return nullptr;
+        }
+        bool HasSocket(std::string_view id) const { return FindSocket(id) != nullptr; }
+        const std::vector<SkeletonSocket>& GetSockets() const { return Sockets; }
+
+        bool AddSocket(SkeletonSocket socket)
+        {
+            if (!socket.IsValid()) return false;
+            if (HasSocket(socket.Id)) return false;
+            Sockets.push_back(std::move(socket));
+            return true;
+        }
+
+        bool UpdateSocket(const SkeletonSocket& socket)
+        {
+            if (!socket.IsValid()) return false;
+            SkeletonSocket* existing = FindSocket(socket.Id);
+            if (existing == nullptr) return false;
+            *existing = socket;
+            return true;
+        }
+
+        bool RemoveSocket(std::string_view id)
+        {
+            for (std::size_t i = 0; i < Sockets.size(); ++i)
+            {
+                if (Sockets[i].Id == id)
+                {
+                    Sockets.erase(Sockets.begin() + static_cast<std::ptrdiff_t>(i));
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        // Resolve socket reference to BoneRef.
+        // - BoneRef reference: returned directly.
+        // - SemanticRoleKey reference: resolved via profile semantic association (role+laterality+index).
+        std::optional<BoneRef> ResolveSocketBoneRef(const SkeletonSocket& socket) const
+        {
+            if (std::holds_alternative<BoneRef>(socket.Reference))
+            {
+                const BoneRef& b = std::get<BoneRef>(socket.Reference);
+                if (!b.IsValid()) return std::nullopt;
+                return b;
+            }
+            if (std::holds_alternative<SemanticRoleKey>(socket.Reference))
+            {
+                const SemanticRoleKey& key = std::get<SemanticRoleKey>(socket.Reference);
+                const BoneRef* b = GetSemanticBoneRef(key.Role, key.Lat, key.Index);
+                if (b == nullptr || !b->IsValid()) return std::nullopt;
+                return *b;
+            }
+            return std::nullopt;
+        }
+
+        // Evaluate socket global transform for the current pose.
+        // Convention: socketGlobal = boneGlobal * socketLocal
+        std::optional<glm::mat4> EvaluateSocketGlobalTransform(const SkeletonSocket& socket, const SocketEvaluationContext& ctx) const
+        {
+            const std::optional<BoneRef> boneRef = ResolveSocketBoneRef(socket);
+            if (!boneRef.has_value()) return std::nullopt;
+            return ::KomaEngine::Rig::EvaluateSocketGlobalTransform(socket, *boneRef, ctx);
+        }
+
+        std::optional<glm::mat4> EvaluateSocketGlobalTransform(std::string_view socketId, const SocketEvaluationContext& ctx) const
+        {
+            const SkeletonSocket* socket = FindSocket(socketId);
+            if (socket == nullptr) return std::nullopt;
+            return EvaluateSocketGlobalTransform(*socket, ctx);
+        }
+
         // --- Secondary motion groups (08-171, config only / no solver) ---
         // Identity by stable Id. Type is one of Hair/Clothing/Cape/Tail/Accessory.
         // Group config is independent. No automatic bone resolution/creation/classification.
@@ -1146,6 +1233,12 @@ namespace KomaEngine::Rig
                 for (const SecondaryMotionChain& ch : g.Chains)
                     for (const BoneRef& b : ch.Bones)
                         AppendUniqueKnownBoneRef(out, b);
+            for (const SkeletonSocket& s : Sockets)
+            {
+                if (std::holds_alternative<BoneRef>(s.Reference))
+                    AppendUniqueKnownBoneRef(out, std::get<BoneRef>(s.Reference));
+                // SemanticRoleKey refs resolve through SemanticAssociations (already collected).
+            }
             return out;
         }
     };

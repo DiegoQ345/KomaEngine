@@ -386,12 +386,25 @@ namespace KomaEngine::Rig
                 root["secondaryMotionGroups"].push_back(std::move(j));
             }
 
+            // 08-174: sockets (optional; old profiles omit)
+            root["sockets"] = json::array();
+            for (const SkeletonSocket& s : profile.Sockets)
+            {
+                json j = json::object();
+                j["id"] = s.Id;
+                j["reference"] = SerializeAuxReference(s.Reference);
+                j["localPosition"] = {s.LocalPosition.x, s.LocalPosition.y, s.LocalPosition.z};
+                j["localRotation"] = {s.LocalRotation.w, s.LocalRotation.x, s.LocalRotation.y, s.LocalRotation.z}; // w,x,y,z
+                j["localScale"] = {s.LocalScale.x, s.LocalScale.y, s.LocalScale.z};
+                root["sockets"].push_back(std::move(j));
+            }
+
             return root;
         }
 
         bool ParseProfile(const json& root, SkeletonProfile& outProfile, std::vector<SkeletonProfileSerializationError>& errors)
         {
-            if (!RejectUnknownKeys(root, {"format","schemaVersion","profile","boneRefs","semanticAssociations","bodyGroups","boneTypeClassifications","deformationChains","auxiliaryClassifications","correctiveBoneDrivers","secondaryMotionGroups"}, "", errors)) return false;
+            if (!RejectUnknownKeys(root, {"format","schemaVersion","profile","boneRefs","semanticAssociations","bodyGroups","boneTypeClassifications","deformationChains","auxiliaryClassifications","correctiveBoneDrivers","secondaryMotionGroups","sockets"}, "", errors)) return false;
             // format
             if (!HasKey(root, "format")) { AddErr(errors, SkeletonProfileSerializationErrorKind::MissingRequiredField, "Missing format", "format"); return false; }
             if (!root["format"].is_string()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "format must be string", "format"); return false; }
@@ -789,6 +802,66 @@ namespace KomaEngine::Rig
                 }
             }
 
+            // sockets (08-174, optional for backward compatibility)
+            if (HasKey(root, "sockets"))
+            {
+                if (!RequireArray(root["sockets"], "sockets", errors)) return false;
+                for (std::size_t i = 0; i < root["sockets"].size(); ++i)
+                {
+                    const json& sj = root["sockets"][i];
+                    const std::string sp = "sockets[" + std::to_string(i) + "]";
+                    if (!RequireObject(sj, sp, errors)) return false;
+                    if (!RejectUnknownKeys(sj, {"id","reference","localPosition","localRotation","localScale"}, sp, errors)) return false;
+                    for (const char* k : {"id","reference","localPosition","localRotation","localScale"})
+                        if (!HasKey(sj, k)) { AddErr(errors, SkeletonProfileSerializationErrorKind::MissingRequiredField, std::string("socket missing ") + k, sp); return false; }
+
+                    SkeletonSocket sock;
+                    if (!sj["id"].is_string()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "id must be string", sp + ".id"); return false; }
+                    sock.Id = sj["id"].get<std::string>();
+                    if (sock.Id.empty()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "id must not be empty", sp + ".id"); return false; }
+                    if (prof.HasSocket(sock.Id)) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "Duplicate socket id: " + sock.Id, sp + ".id"); return false; }
+
+                    if (!ParseAuxReference(sj["reference"], sp + ".reference", sock.Reference, errors)) return false;
+
+                    auto parseVec3 = [&](const char* name, glm::vec3& out) -> bool {
+                        if (!RequireArray(sj[name], sp + "." + name, errors)) return false;
+                        if (sj[name].size() != 3) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, std::string(name) + " must have 3 elements", sp + "." + name); return false; }
+                        for (int k = 0; k < 3; ++k)
+                        {
+                            if (!sj[name][k].is_number()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, std::string(name) + " element must be number", sp + "." + name + "[" + std::to_string(k) + "]"); return false; }
+                            float v = sj[name][k].get<float>();
+                            if (!std::isfinite(v)) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, std::string(name) + " element must be finite", sp + "." + name + "[" + std::to_string(k) + "]"); return false; }
+                            out[k] = v;
+                        }
+                        return true;
+                    };
+                    auto parseQuatWxyz = [&](const char* name, glm::quat& out) -> bool {
+                        if (!RequireArray(sj[name], sp + "." + name, errors)) return false;
+                        if (sj[name].size() != 4) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, std::string(name) + " must have 4 elements [w,x,y,z]", sp + "." + name); return false; }
+                        float qv[4];
+                        for (int k = 0; k < 4; ++k)
+                        {
+                            if (!sj[name][k].is_number()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, std::string(name) + " element must be number", sp + "." + name + "[" + std::to_string(k) + "]"); return false; }
+                            qv[k] = sj[name][k].get<float>();
+                            if (!std::isfinite(qv[k])) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, std::string(name) + " element must be finite", sp + "." + name + "[" + std::to_string(k) + "]"); return false; }
+                        }
+                        out = glm::quat(qv[0], qv[1], qv[2], qv[3]); // w,x,y,z
+                        const float len = glm::length(out);
+                        if (!std::isfinite(len) || len <= 1e-6f) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, std::string(name) + " must be normalizable (non-zero finite quaternion)", sp + "." + name); return false; }
+                        out = out / len;
+                        return true;
+                    };
+
+                    if (!parseVec3("localPosition", sock.LocalPosition)) return false;
+                    if (!parseQuatWxyz("localRotation", sock.LocalRotation)) return false;
+                    if (!parseVec3("localScale", sock.LocalScale)) return false;
+                    if (!sock.HasValidLocalScale()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "localScale components must be non-zero finite", sp + ".localScale"); return false; }
+                    if (!sock.IsValid()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "socket is invalid", sp); return false; }
+
+                    prof.Sockets.push_back(std::move(sock));
+                }
+            }
+
             outProfile = std::move(prof);
             return true;
         }
@@ -854,6 +927,22 @@ namespace KomaEngine::Rig
                     {
                         check(g.Chains[ci].Bones[bi],
                               "secondaryMotionGroups[" + std::to_string(gi) + "].chains[" + std::to_string(ci) + "].bones[" + std::to_string(bi) + "]");
+                    }
+                }
+            }
+
+            for (std::size_t i = 0; i < profile.Sockets.size(); ++i)
+            {
+                const auto& s = profile.Sockets[i];
+                if (std::holds_alternative<BoneRef>(s.Reference))
+                    check(std::get<BoneRef>(s.Reference), "sockets[" + std::to_string(i) + "].reference.boneRef");
+                if (std::holds_alternative<SemanticRoleKey>(s.Reference))
+                {
+                    const SemanticRoleKey& k = std::get<SemanticRoleKey>(s.Reference);
+                    if (profile.FindSemanticAssociation(k) == nullptr)
+                    {
+                        AddErr(errors, SkeletonProfileSerializationErrorKind::UnresolvableSemanticReference,
+                               "Socket semantic reference not resolvable in profile: " + k.Role.Key, "sockets[" + std::to_string(i) + "].reference.semanticRoleKey");
                     }
                 }
             }

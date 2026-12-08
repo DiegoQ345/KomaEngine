@@ -101,6 +101,22 @@ if(KOMA_BUILD_TESTS)
         LABELS "pure;rig;serialization"
     )
 
+    # 08-174 skeleton sockets (pure, no window/GL). Rig + Serialization.
+    add_executable(KomaEngineSkeletonSocketTests
+        Pure/Rig/skeleton_socket_test.cpp
+    )
+    target_compile_features(KomaEngineSkeletonSocketTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineSkeletonSocketTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineSkeletonSocketTests PRIVATE KomaEngineRigSerialization nlohmann_json glm::glm)
+    add_test(NAME KomaEngineSkeletonSocketTests COMMAND KomaEngineSkeletonSocketTests)
+    set_tests_properties(KomaEngineSkeletonSocketTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;rig;serialization;sockets"
+    )
+
     # Cross-process persistence proof (Writer/Reader separate processes).
     add_executable(KomaEngineRigSerProcess
         Pure/Rig/skeleton_profile_ser_process.cpp

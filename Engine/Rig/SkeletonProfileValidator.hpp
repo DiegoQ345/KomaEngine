@@ -46,6 +46,9 @@ namespace KomaEngine::Rig
         InvalidDeformationChain,
         InvalidSecondaryMotionGroup,
         DuplicateSecondaryMotionGroupId,
+        DuplicateSocketId,
+        InvalidSocket,
+        UnresolvableSocketReference,
         AuxiliaryMissingReference,
         AuxiliaryUnresolvableReference,
         BoneUnclassified
@@ -66,6 +69,9 @@ namespace KomaEngine::Rig
         case ValidationCode::InvalidDeformationChain: return "InvalidDeformationChain";
         case ValidationCode::InvalidSecondaryMotionGroup: return "InvalidSecondaryMotionGroup";
         case ValidationCode::DuplicateSecondaryMotionGroupId: return "DuplicateSecondaryMotionGroupId";
+        case ValidationCode::DuplicateSocketId: return "DuplicateSocketId";
+        case ValidationCode::InvalidSocket: return "InvalidSocket";
+        case ValidationCode::UnresolvableSocketReference: return "UnresolvableSocketReference";
         case ValidationCode::AuxiliaryMissingReference: return "AuxiliaryMissingReference";
         case ValidationCode::AuxiliaryUnresolvableReference: return "AuxiliaryUnresolvableReference";
         case ValidationCode::BoneUnclassified: return "BoneUnclassified";
@@ -129,6 +135,7 @@ namespace KomaEngine::Rig
             ValidateDeformationChains(profile, result);
             ValidateAuxiliaryReferences(profile, result);
             ValidateSecondaryMotionGroups(profile, result);
+            ValidateSockets(profile, result);
             ValidateUnclassifiedBones(profile, known, result);
             return result;
         }
@@ -307,6 +314,55 @@ namespace KomaEngine::Rig
                             "Auxiliary bone has unresolvable reference: " + BonePath(d.Bone) + " type=" + std::string(ToString(d.Type)), d.Bone);
             }
         }
+        static void ValidateSockets(const SkeletonProfile& profile, ValidationResult& result)
+        {
+            for (std::size_t i = 0; i < profile.Sockets.size(); ++i)
+            {
+                const SkeletonSocket& s = profile.Sockets[i];
+                if (!s.HasValidId())
+                    AddDiag(result, ValidationCode::InvalidSocket, ValidationSeverity::Error,
+                            "Socket has empty id (index " + std::to_string(i) + ")", std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+                for (std::size_t j = i + 1; j < profile.Sockets.size(); ++j)
+                {
+                    if (!s.Id.empty() && s.Id == profile.Sockets[j].Id)
+                        AddDiag(result, ValidationCode::DuplicateSocketId, ValidationSeverity::Error,
+                                "Duplicate socket id: " + s.Id, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+                }
+                if (!s.HasValidReference())
+                    AddDiag(result, ValidationCode::InvalidSocket, ValidationSeverity::Error,
+                            "Socket has invalid reference: " + s.Id, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+                if (!s.HasFiniteLocalOffset())
+                    AddDiag(result, ValidationCode::InvalidSocket, ValidationSeverity::Error,
+                            "Socket has non-finite local offset: " + s.Id, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+                if (!s.HasValidLocalRotation())
+                    AddDiag(result, ValidationCode::InvalidSocket, ValidationSeverity::Error,
+                            "Socket has invalid (zero/non-finite) rotation: " + s.Id, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+                if (!s.HasValidLocalScale())
+                    AddDiag(result, ValidationCode::InvalidSocket, ValidationSeverity::Error,
+                            "Socket has invalid (zero/non-finite) scale: " + s.Id, std::nullopt, std::nullopt, std::nullopt, std::nullopt);
+
+                // Reference resolvability
+                if (std::holds_alternative<BoneRef>(s.Reference))
+                {
+                    const BoneRef& b = std::get<BoneRef>(s.Reference);
+                    if (b.IsValid())
+                    {
+                        const auto known = profile.GetKnownUniqueBoneRefs();
+                        if (!ContainsBone(known, b))
+                            AddDiag(result, ValidationCode::UnresolvableSocketReference, ValidationSeverity::Error,
+                                    "Socket bone reference not resolvable in profile: " + s.Id + " -> " + BonePath(b), b, std::nullopt, std::nullopt, std::nullopt);
+                    }
+                }
+                else if (std::holds_alternative<SemanticRoleKey>(s.Reference))
+                {
+                    const SemanticRoleKey& k = std::get<SemanticRoleKey>(s.Reference);
+                    if (k.IsValid() && profile.FindSemanticAssociation(k) == nullptr)
+                        AddDiag(result, ValidationCode::UnresolvableSocketReference, ValidationSeverity::Error,
+                                "Socket semantic role reference not resolvable in profile: " + s.Id + " -> " + RoleKeyText(k), std::nullopt, k, std::nullopt, std::nullopt);
+                }
+            }
+        }
+
         static void ValidateSecondaryMotionGroups(const SkeletonProfile& profile, ValidationResult& result)
         {
             for (std::size_t i = 0; i < profile.SecondaryMotionGroups.size(); ++i)
