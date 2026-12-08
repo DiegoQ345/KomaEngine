@@ -44,6 +44,8 @@ namespace KomaEngine::Rig
         DuplicateChainSegmentAuxiliary,
         UnresolvableBoneReference,
         InvalidDeformationChain,
+        InvalidSecondaryMotionGroup,
+        DuplicateSecondaryMotionGroupId,
         AuxiliaryMissingReference,
         AuxiliaryUnresolvableReference,
         BoneUnclassified
@@ -62,6 +64,8 @@ namespace KomaEngine::Rig
         case ValidationCode::DuplicateChainSegmentAuxiliary: return "DuplicateChainSegmentAuxiliary";
         case ValidationCode::UnresolvableBoneReference: return "UnresolvableBoneReference";
         case ValidationCode::InvalidDeformationChain: return "InvalidDeformationChain";
+        case ValidationCode::InvalidSecondaryMotionGroup: return "InvalidSecondaryMotionGroup";
+        case ValidationCode::DuplicateSecondaryMotionGroupId: return "DuplicateSecondaryMotionGroupId";
         case ValidationCode::AuxiliaryMissingReference: return "AuxiliaryMissingReference";
         case ValidationCode::AuxiliaryUnresolvableReference: return "AuxiliaryUnresolvableReference";
         case ValidationCode::BoneUnclassified: return "BoneUnclassified";
@@ -124,6 +128,7 @@ namespace KomaEngine::Rig
             ValidateUnresolvableBoneReferences(profile, known, result);
             ValidateDeformationChains(profile, result);
             ValidateAuxiliaryReferences(profile, result);
+            ValidateSecondaryMotionGroups(profile, result);
             ValidateUnclassifiedBones(profile, known, result);
             return result;
         }
@@ -302,6 +307,52 @@ namespace KomaEngine::Rig
                             "Auxiliary bone has unresolvable reference: " + BonePath(d.Bone) + " type=" + std::string(ToString(d.Type)), d.Bone);
             }
         }
+        static void ValidateSecondaryMotionGroups(const SkeletonProfile& profile, ValidationResult& result)
+        {
+            for (std::size_t i = 0; i < profile.SecondaryMotionGroups.size(); ++i)
+            {
+                const auto& g = profile.SecondaryMotionGroups[i];
+                if (!g.IsValidConfig())
+                {
+                    AddDiag(result, ValidationCode::InvalidSecondaryMotionGroup, ValidationSeverity::Error,
+                            "Invalid secondary motion group config: " + g.Id, std::nullopt, std::nullopt, std::nullopt, g.Id);
+                }
+                for (std::size_t j = i + 1; j < profile.SecondaryMotionGroups.size(); ++j)
+                {
+                    if (g.Id == profile.SecondaryMotionGroups[j].Id)
+                        AddDiag(result, ValidationCode::DuplicateSecondaryMotionGroupId, ValidationSeverity::Error,
+                                "Duplicate secondary motion group id: " + g.Id, std::nullopt, std::nullopt, std::nullopt, g.Id);
+                }
+                // bone compatibility with auxiliary classifications
+                for (const auto& chain : g.Chains)
+                {
+                    for (const auto& bone : chain.Bones)
+                    {
+                        const AuxiliaryBoneClassification* c = profile.GetAuxiliaryBoneClassification(bone);
+                        if (c != nullptr && !SecondaryMotionGroupTypeMatchesAuxiliary(c->Type, g.Type))
+                        {
+                            AddDiag(result, ValidationCode::InvalidSecondaryMotionGroup, ValidationSeverity::Error,
+                                    "Secondary motion group bone has incompatible auxiliary type: " + BonePath(bone) + " group=" + g.Id,
+                                    bone, std::nullopt, std::nullopt, g.Id);
+                        }
+                    }
+                }
+                // cross-group bone sharing
+                for (std::size_t j = i + 1; j < profile.SecondaryMotionGroups.size(); ++j)
+                {
+                    const auto& other = profile.SecondaryMotionGroups[j];
+                    for (const auto& ca : g.Chains)
+                        for (const auto& ba : ca.Bones)
+                            for (const auto& cb : other.Chains)
+                                for (const auto& bb : cb.Bones)
+                                    if (ba == bb)
+                                        AddDiag(result, ValidationCode::InvalidSecondaryMotionGroup, ValidationSeverity::Error,
+                                                "Bone shared across secondary motion groups: " + BonePath(ba) + " groups=" + g.Id + "," + other.Id,
+                                                ba, std::nullopt, std::nullopt, g.Id);
+                }
+            }
+        }
+
         static void ValidateUnclassifiedBones(const SkeletonProfile& profile, const std::vector<BoneRef>& known, ValidationResult& result)
         {
             for (const BoneRef& bone : known)

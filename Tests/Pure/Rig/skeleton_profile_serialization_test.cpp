@@ -1,6 +1,7 @@
 #include "Pure/TestSupport.hpp"
 
 #include "Rig/Serialization/SkeletonProfileSerializer.hpp"
+#include "Rig/SecondaryMotionGroup.hpp"
 #include <nlohmann/json.hpp>
 #include <glm/geometric.hpp>
 #include <glm/gtc/quaternion.hpp>
@@ -998,6 +999,323 @@ static void TestCorrectiveBoneDriversSerialization(PureTest::Checks& c)
     }
 }
 
+
+static void TestSecondaryMotionGroupsSerialization(PureTest::Checks& c)
+{
+    c.Section("08-171 SecondaryMotionGroups round-trip (config only)");
+    {
+        SkeletonProfile p = MakeFullProfile();
+
+        SecondaryMotionGroup hair;
+        hair.Id = "yanagi.hair";
+        hair.Type = SecondaryMotionGroupType::Hair;
+        hair.Enabled = true;
+        hair.Stiffness = 0.35f;
+        hair.Damping = 0.15f;
+        hair.GravityX = 0.0f; hair.GravityY = -9.8f; hair.GravityZ = 0.0f;
+        hair.Limits.MaxAngleDegrees = 28.0f;
+        SecondaryMotionChain hc1; hc1.Id = "hair.c1"; hc1.Bones = { BoneRef({"Root","Spine","HairA1"}), BoneRef({"Root","Spine","HairA1","HairA2"}) };
+        SecondaryMotionChain hc2; hc2.Id = "hair.c2"; hc2.Bones = { BoneRef({"Root","Spine","HairB1"}) };
+        hair.Chains = {hc1, hc2};
+
+        SecondaryMotionGroup accessory;
+        accessory.Id = "yanagi.ribbon";
+        accessory.Type = SecondaryMotionGroupType::Accessory;
+        accessory.Enabled = false; // disabled state preserved
+        accessory.Stiffness = 0.6f;
+        accessory.Damping = 0.4f;
+        accessory.GravityX = 0.1f; accessory.GravityY = -4.0f; accessory.GravityZ = -0.2f;
+        accessory.Limits.MaxAngleDegrees = 45.0f;
+        SecondaryMotionChain ac1; ac1.Id = "ribbon.main"; ac1.Bones = { BoneRef({"Root","Spine","Ribbon1"}), BoneRef({"Root","Spine","Ribbon1","Ribbon2"}), BoneRef({"Root","Spine","Ribbon1","Ribbon2","Ribbon3"}) };
+        accessory.Chains = {ac1};
+
+        c.Check(p.AddSecondaryMotionGroup(hair), "add hair group");
+        c.Check(p.AddSecondaryMotionGroup(accessory), "add accessory group (disabled)");
+
+        auto ser = SkeletonProfileSerializer::Serialize(p);
+        c.Check(ser.Ok, "serialize profile with secondaryMotionGroups ok");
+        auto de = SkeletonProfileSerializer::Deserialize(ser.Value);
+        c.Check(de.Ok, "deserialize profile with secondaryMotionGroups ok");
+        if (de.Ok)
+        {
+            const auto& out = de.Value;
+            c.Check(out.SecondaryMotionGroups.size() == 2, "two groups preserved");
+            const auto* h = out.FindSecondaryMotionGroup("yanagi.hair");
+            const auto* a = out.FindSecondaryMotionGroup("yanagi.ribbon");
+            c.Check(h != nullptr, "hair group found");
+            c.Check(a != nullptr, "ribbon group found");
+            if (h)
+            {
+                c.Check(h->Type == SecondaryMotionGroupType::Hair, "hair type preserved");
+                c.Check(h->Enabled == true, "hair enabled preserved");
+                c.Check(std::fabs(h->Stiffness - 0.35f) < 1e-5f, "hair stiffness preserved");
+                c.Check(std::fabs(h->Damping - 0.15f) < 1e-5f, "hair damping preserved");
+                c.Check(std::fabs(h->GravityY - (-9.8f)) < 1e-5f, "hair gravityY preserved");
+                c.Check(std::fabs(h->Limits.MaxAngleDegrees - 28.0f) < 1e-5f, "hair limit preserved");
+                c.Check(h->Chains.size() == 2, "hair chain count preserved");
+                if (h->Chains.size() == 2)
+                {
+                    c.Check(h->Chains[0].Id == "hair.c1", "hair chain id preserved");
+                    c.Check(h->Chains[0].Bones.size() == 2, "hair chain bone count preserved");
+                    c.Check(h->Chains[1].Bones[0] == BoneRef({"Root","Spine","HairB1"}), "hair bone ref preserved");
+                }
+            }
+            if (a)
+            {
+                c.Check(a->Type == SecondaryMotionGroupType::Accessory, "accessory type preserved");
+                c.Check(a->Enabled == false, "disabled state preserved");
+                c.Check(std::fabs(a->GravityX - 0.1f) < 1e-5f, "gravityX preserved");
+                c.Check(std::fabs(a->GravityZ - (-0.2f)) < 1e-5f, "gravityZ preserved");
+                c.Check(a->Chains.size() == 1 && a->Chains[0].Bones.size() == 3, "accessory chain preserved");
+            }
+
+            SkeletonProfile modified = out;
+            auto* hm = modified.FindSecondaryMotionGroup("yanagi.hair");
+            c.Check(hm != nullptr, "mutable hair found");
+            if (hm)
+            {
+                hm->Stiffness = 0.9f;
+                hm->Limits.MaxAngleDegrees = 10.0f;
+                hm->Enabled = false;
+            }
+            auto ser2 = SkeletonProfileSerializer::Serialize(modified);
+            auto de2 = SkeletonProfileSerializer::Deserialize(ser2.Value);
+            c.Check(de2.Ok, "modified round-trip ok");
+            if (de2.Ok)
+            {
+                const auto* h2 = de2.Value.FindSecondaryMotionGroup("yanagi.hair");
+                c.Check(h2 != nullptr && std::fabs(h2->Stiffness - 0.9f) < 1e-5f, "modified stiffness preserved");
+                c.Check(h2 != nullptr && std::fabs(h2->Limits.MaxAngleDegrees - 10.0f) < 1e-5f, "modified limit preserved");
+                c.Check(h2 != nullptr && h2->Enabled == false, "modified enabled preserved");
+            }
+
+            auto serA = SkeletonProfileSerializer::Serialize(out);
+            auto serB = SkeletonProfileSerializer::Serialize(out);
+            c.Check(serA.Ok && serB.Ok && serA.Value == serB.Value, "deterministic serialization with secondaryMotionGroups");
+        }
+    }
+
+    c.Section("08-171 Backward compat: missing secondaryMotionGroups key");
+    {
+        SkeletonProfile p = MakeFullProfile();
+        auto ser = SkeletonProfileSerializer::Serialize(p);
+        c.Check(ser.Ok, "base serialize ok");
+        std::string json = ser.Value;
+        const std::string key = "\"secondaryMotionGroups\"";
+        auto pos = json.find(key);
+        if (pos != std::string::npos)
+        {
+            // find the value array (should be [] for base profile)
+            auto arrStart = json.find('[', pos);
+            auto arrEnd = json.find(']', arrStart);
+            if (arrStart != std::string::npos && arrEnd != std::string::npos)
+            {
+                std::size_t start = pos;
+                std::size_t len = (arrEnd - pos) + 1;
+                // remove preceding comma/whitespace or trailing comma
+                // trim trailing comma
+                std::size_t after = start + len;
+                while (after < json.size() && (json[after] == ' ' || json[after] == '\n' || json[after] == '\r' || json[after] == '\t')) ++after;
+                if (after < json.size() && json[after] == ',') len = (after - start) + 1;
+                else {
+                    std::size_t before = start;
+                    while (before > 0 && (json[before-1] == ' ' || json[before-1] == '\n' || json[before-1] == '\r' || json[before-1] == '\t')) --before;
+                    if (before > 0 && json[before-1] == ',') { start = before - 1; len = (arrEnd - (before-1)) + 1; }
+                }
+                std::string j2 = json;
+                j2.erase(start, len);
+                auto de = SkeletonProfileSerializer::Deserialize(j2);
+                c.Check(de.Ok, "deserialize without secondaryMotionGroups key ok");
+                if (de.Ok) c.Check(de.Value.SecondaryMotionGroups.empty(), "missing secondaryMotionGroups loads as empty");
+            }
+            else c.Check(false, "could not locate secondaryMotionGroups array for compat test");
+        }
+        else
+        {
+            c.Check(false, "could not locate secondaryMotionGroups key for compat test");
+        }
+    }
+
+    c.Section("08-171 Invalid secondaryMotionGroups rejected");
+    {
+        SkeletonProfile p = MakeFullProfile();
+        SecondaryMotionGroup g;
+        g.Id = "grp.a"; g.Type = SecondaryMotionGroupType::Hair; g.Enabled = true;
+        g.Stiffness = 0.5f; g.Damping = 0.2f; g.GravityY = -9.8f; g.Limits.MaxAngleDegrees = 30.0f;
+        SecondaryMotionChain ch; ch.Id = "c1"; ch.Bones = { BoneRef({"Root","Spine","Hair1"}) };
+        g.Chains = {ch};
+        p.AddSecondaryMotionGroup(g);
+        auto ser = SkeletonProfileSerializer::Serialize(p);
+        c.Check(ser.Ok, "base secondary group serialize ok");
+        const std::string base = ser.Value;
+
+        auto mutate = [&](const std::string& from, const std::string& to, const std::string& label) {
+            std::string j = base;
+            auto posm = j.find(from);
+            if (posm == std::string::npos) { c.Check(false, (label + " (anchor not found)").c_str()); return; }
+            j.replace(posm, from.size(), to);
+            auto de = SkeletonProfileSerializer::Deserialize(j);
+            c.Check(!de.Ok, label.c_str());
+        };
+
+        mutate("\"id\": \"grp.a\"", "\"id\": \"\"", "reject empty group id");
+        mutate("\"type\": \"Hair\"", "\"type\": \"UnknownType\"", "reject unknown group type");
+        mutate("\"stiffness\": 0.5", "\"stiffness\": 1.5", "reject stiffness out of range");
+        mutate("\"damping\": 0.2", "\"damping\": -0.1", "reject damping out of range");
+        mutate("\"maxAngleDegrees\": 30.0", "\"maxAngleDegrees\": 270.0", "reject limit out of range");
+        mutate("\"enabled\": true", "\"enabled\": \"yes\"", "reject wrong enabled type");
+
+        {
+            std::string j = base;
+            auto posc = j.find("\"chains\"");
+            if (posc != std::string::npos) {
+                auto arr = j.find('[', posc);
+                // find matching closing bracket for the chains array (it contains nested arrays/objects)
+                int depth = 0; std::size_t end = std::string::npos;
+                for (std::size_t i = arr; i < j.size(); ++i) {
+                    if (j[i] == '[') ++depth;
+                    else if (j[i] == ']') { --depth; if (depth == 0) { end = i; break; } }
+                }
+                if (arr != std::string::npos && end != std::string::npos) {
+                    std::string j2 = j.substr(0, posc) + "\"chains\": []" + j.substr(end + 1);
+                    auto de = SkeletonProfileSerializer::Deserialize(j2);
+                    c.Check(!de.Ok, "reject empty chains");
+                } else c.Check(false, "reject empty chains (end anchor)");
+            } else c.Check(false, "reject empty chains (anchor)");
+        }
+        {
+            std::string j = base;
+            auto posb = j.find("\"bones\"");
+            if (posb != std::string::npos) {
+                auto arr = j.find('[', posb);
+                auto b = j.find('{', arr);
+                // find matching closing brace for this bone ref object
+                int depth = 0; std::size_t e = std::string::npos;
+                for (std::size_t i = b; i < j.size(); ++i) {
+                    if (j[i] == '{') ++depth;
+                    else if (j[i] == '}') { --depth; if (depth == 0) { e = i; break; } }
+                }
+                if (b != std::string::npos && e != std::string::npos) {
+                    std::string j2 = j;
+                    j2.replace(b, e-b+1, "{\"path\": [], \"displayName\": \"\"}");
+                    auto de = SkeletonProfileSerializer::Deserialize(j2);
+                    c.Check(!de.Ok, "reject invalid/empty bone ref in chain");
+                } else c.Check(false, "reject invalid bone ref (anchors)");
+            } else c.Check(false, "reject invalid bone ref (anchor)");
+        }
+        {
+            SkeletonProfile p2 = MakeFullProfile();
+            SecondaryMotionGroup ga = g;
+            SecondaryMotionGroup gb = g;
+            gb.Chains[0].Bones = { BoneRef({"Root","Spine","HairOther"}) };
+            c.Check(p2.AddSecondaryMotionGroup(ga), "add ga");
+            c.Check(!p2.AddSecondaryMotionGroup(gb), "reject duplicate group id via API");
+        }
+        {
+            SkeletonProfile p2 = MakeFullProfile();
+            SecondaryMotionGroup g2 = g;
+            SecondaryMotionChain ch2 = ch; ch2.Bones = { BoneRef({"Root","Spine","Hair2"}) };
+            g2.Chains.push_back(ch2);
+            c.Check(!p2.AddSecondaryMotionGroup(g2), "reject duplicate chain id within group");
+        }
+        {
+            SkeletonProfile p2 = MakeFullProfile();
+            SecondaryMotionGroup g2 = g;
+            SecondaryMotionGroup g3 = g;
+            g3.Id = "grp.b";
+            g3.Type = SecondaryMotionGroupType::Accessory;
+            c.Check(p2.AddSecondaryMotionGroup(g2), "add g2");
+            c.Check(!p2.AddSecondaryMotionGroup(g3), "reject bone shared across secondary motion groups");
+        }
+        {
+            SkeletonProfile p2 = MakeFullProfile();
+            p2.RegisterAuxiliaryBone(BoneRef({"Root","Spine","Hair1"}), AuxiliaryBoneType::Hair, std::nullopt, std::nullopt);
+            SecondaryMotionGroup cape = g;
+            cape.Id = "cape.grp";
+            cape.Type = SecondaryMotionGroupType::Cape;
+            c.Check(!p2.AddSecondaryMotionGroup(cape), "reject group type incompatible with auxiliary classification");
+        }
+    }
+
+    c.Section("08-171 Yanagi realistic profile with 2 secondary motion groups (round-trip)");
+    {
+        SkeletonProfile yanagi;
+        yanagi.Name = "Yanagi_SecondaryMotion_08-171";
+        yanagi.Id = "yanagi.secondary.motion.08-171";
+        yanagi.Description = "Yanagi profile with secondary motion groups (config only)";
+        yanagi.Author = "KomaEngine";
+        yanagi.Version = {1, 0};
+
+        BoneRef pelvis = BoneRef({"Character", "Root", "Pelvis"});
+        BoneRef spine = BoneRef({"Character", "Root", "Pelvis", "Spine"});
+        BoneRef head = BoneRef({"Character", "Root", "Pelvis", "Spine", "Head"});
+        BoneRef hairF01 = BoneRef({"Character", "Root", "Pelvis", "Spine", "Head", "Ctr_HairF_01"});
+        BoneRef hairF02 = BoneRef({"Character", "Root", "Pelvis", "Spine", "Head", "Ctr_HairF_01", "Ctr_HairF_02"});
+        BoneRef hairF03 = BoneRef({"Character", "Root", "Pelvis", "Spine", "Head", "Ctr_HairF_01", "Ctr_HairF_02", "Ctr_HairF_03"});
+        BoneRef accA01 = BoneRef({"Character", "Root", "Pelvis", "Spine", "Ctr_HairbandA_01"});
+        BoneRef accA02 = BoneRef({"Character", "Root", "Pelvis", "Spine", "Ctr_HairbandA_01", "Ctr_HairbandA_02"});
+
+        for (const auto& b : {pelvis, spine, head, hairF01, hairF02, hairF03, accA01, accA02}) yanagi.AddBoneRef(b);
+        BodyGroup hairBg; hairBg.Id = "Hair"; hairBg.Name = "Hair"; hairBg.Bones = {hairF01, hairF02, hairF03}; yanagi.BodyGroups.push_back(hairBg);
+        BodyGroup accBg; accBg.Id = "Accessories"; accBg.Name = "Accessories"; accBg.Bones = {accA01, accA02}; yanagi.BodyGroups.push_back(accBg);
+        yanagi.RegisterAuxiliaryBone(hairF01, AuxiliaryBoneType::Hair);
+        yanagi.RegisterAuxiliaryBone(hairF02, AuxiliaryBoneType::Hair);
+        yanagi.RegisterAuxiliaryBone(hairF03, AuxiliaryBoneType::Hair);
+        yanagi.RegisterAuxiliaryBone(accA01, AuxiliaryBoneType::Accessory);
+        yanagi.RegisterAuxiliaryBone(accA02, AuxiliaryBoneType::Accessory);
+
+        SecondaryMotionGroup hair;
+        hair.Id = "yanagi.hair.front";
+        hair.Type = SecondaryMotionGroupType::Hair;
+        hair.Enabled = true;
+        hair.Stiffness = 0.25f;
+        hair.Damping = 0.18f;
+        hair.GravityY = -9.8f;
+        hair.Limits.MaxAngleDegrees = 35.0f;
+        SecondaryMotionChain hairChain; hairChain.Id = "hair.front.F"; hairChain.Bones = {hairF01, hairF02, hairF03};
+        hair.Chains = {hairChain};
+
+        SecondaryMotionGroup ribbon;
+        ribbon.Id = "yanagi.accessory.hairbandA";
+        ribbon.Type = SecondaryMotionGroupType::Accessory;
+        ribbon.Enabled = true;
+        ribbon.Stiffness = 0.55f;
+        ribbon.Damping = 0.30f;
+        ribbon.GravityY = -4.0f;
+        ribbon.Limits.MaxAngleDegrees = 20.0f;
+        SecondaryMotionChain accChain; accChain.Id = "acc.hairbandA"; accChain.Bones = {accA01, accA02};
+        ribbon.Chains = {accChain};
+
+        c.Check(yanagi.AddSecondaryMotionGroup(hair), "yanagi add hair secondary group");
+        c.Check(yanagi.AddSecondaryMotionGroup(ribbon), "yanagi add accessory secondary group");
+
+        auto ser = SkeletonProfileSerializer::Serialize(yanagi);
+        c.Check(ser.Ok, "yanagi secondary profile serialize ok");
+        auto de = SkeletonProfileSerializer::Deserialize(ser.Value);
+        c.Check(de.Ok, "yanagi secondary profile deserialize ok");
+        if (de.Ok)
+        {
+            const auto& out = de.Value;
+            c.Check(out.SecondaryMotionGroups.size() == 2, "yanagi round-trip keeps 2 groups");
+            const auto* hh = out.FindSecondaryMotionGroup("yanagi.hair.front");
+            const auto* aa = out.FindSecondaryMotionGroup("yanagi.accessory.hairbandA");
+            c.Check(hh != nullptr && hh->Type == SecondaryMotionGroupType::Hair && hh->Enabled, "yanagi hair group preserved");
+            c.Check(aa != nullptr && aa->Type == SecondaryMotionGroupType::Accessory && aa->Enabled, "yanagi accessory group preserved");
+            c.Check(hh != nullptr && hh->Chains.size() == 1 && hh->Chains[0].Bones.size() == 3, "yanagi hair chain preserved");
+            c.Check(aa != nullptr && aa->Chains.size() == 1 && aa->Chains[0].Bones[0] == accA01, "yanagi accessory bone preserved");
+        }
+
+        const std::string path = "build/debug/yanagi_secondary_groups_08_171_test.json";
+        auto save = SkeletonProfileSerializer::SaveToFile(yanagi, path);
+        c.Check(save.Ok, "yanagi secondary profile save ok");
+        auto load = SkeletonProfileSerializer::LoadFromFile(path);
+        c.Check(load.Ok, "yanagi secondary profile load ok");
+        if (load.Ok)
+        {
+            c.Check(load.Value.SecondaryMotionGroups.size() == 2, "yanagi file round-trip keeps 2 groups");
+        }
+    }
+}
 int main()
 {
     PureTest::Checks c;
@@ -1020,6 +1338,7 @@ int main()
     TestMatrixSemanticRoleKey(c);
     TestMatrixSecondaryGroupId(c);
     TestCorrectiveBoneDriversSerialization(c);
+    TestSecondaryMotionGroupsSerialization(c);
 
     std::cout << "\n=== Serialization summary ===\n";
     std::cout << "Passed: " << c.Passed << "\nFailed: " << c.Failed << "\nTotal:  " << c.Total() << "\n";

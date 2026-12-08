@@ -6,6 +6,7 @@
 #include "BoneType.hpp"
 #include "CorrectiveBoneDriver.hpp"
 #include "DeformationChain.hpp"
+#include "SecondaryMotionGroup.hpp"
 #include "SemanticRole.hpp"
 
 #include <cmath>
@@ -85,6 +86,9 @@ namespace KomaEngine::Rig
 
         // 08-167: Corrective bone drivers (additive, optional). Old profiles: empty.
         std::vector<CorrectiveBoneDriverConfig> CorrectiveBoneDrivers;
+
+        // 08-171: Secondary motion groups (config only, no solver). Old profiles: empty.
+        std::vector<SecondaryMotionGroup> SecondaryMotionGroups;
 
         SkeletonProfile() = default;
 
@@ -825,7 +829,118 @@ namespace KomaEngine::Rig
             return result;
         }
 
+        // --- Secondary motion groups (08-171, config only / no solver) ---
+        // Identity by stable Id. Type is one of Hair/Clothing/Cape/Tail/Accessory.
+        // Group config is independent. No automatic bone resolution/creation/classification.
+
+        const SecondaryMotionGroup* FindSecondaryMotionGroup(std::string_view id) const
+        {
+            for (const auto& g : SecondaryMotionGroups)
+                if (g.Id == id) return &g;
+            return nullptr;
+        }
+        SecondaryMotionGroup* FindSecondaryMotionGroup(std::string_view id)
+        {
+            for (auto& g : SecondaryMotionGroups)
+                if (g.Id == id) return &g;
+            return nullptr;
+        }
+        bool HasSecondaryMotionGroup(std::string_view id) const { return FindSecondaryMotionGroup(id) != nullptr; }
+
+        const std::vector<SecondaryMotionGroup>& GetAllSecondaryMotionGroups() const { return SecondaryMotionGroups; }
+
+        std::vector<const SecondaryMotionGroup*> GetSecondaryMotionGroupsByType(SecondaryMotionGroupType type) const
+        {
+            std::vector<const SecondaryMotionGroup*> out;
+            for (const auto& g : SecondaryMotionGroups)
+                if (g.Type == type) out.push_back(&g);
+            return out;
+        }
+
+        bool AddSecondaryMotionGroup(SecondaryMotionGroup group)
+        {
+            if (!group.IsValidConfig()) return false;
+            if (HasSecondaryMotionGroup(group.Id)) return false;
+            if (!ValidateSecondaryMotionGroupBoneCompatibility(group)) return false;
+            if (HasSecondaryMotionGroupBoneConflict(group, std::string_view{})) return false;
+            SecondaryMotionGroups.push_back(std::move(group));
+            return true;
+        }
+
+        bool UpdateSecondaryMotionGroup(const SecondaryMotionGroup& group)
+        {
+            // Replace existing group with same Id (identity stable). Fails if missing or invalid.
+            if (!group.IsValidConfig()) return false;
+            SecondaryMotionGroup* existing = FindSecondaryMotionGroup(group.Id);
+            if (existing == nullptr) return false;
+            if (!ValidateSecondaryMotionGroupBoneCompatibility(group)) return false;
+            if (HasSecondaryMotionGroupBoneConflict(group, group.Id)) return false;
+            *existing = group;
+            return true;
+        }
+
+        bool RemoveSecondaryMotionGroup(std::string_view id)
+        {
+            for (std::size_t i = 0; i < SecondaryMotionGroups.size(); ++i)
+            {
+                if (SecondaryMotionGroups[i].Id == id)
+                {
+                    SecondaryMotionGroups.erase(SecondaryMotionGroups.begin() + static_cast<std::ptrdiff_t>(i));
+                    return true;
+                }
+            }
+            return false;
+        }
+
+        bool SetSecondaryMotionGroupEnabled(std::string_view id, bool enabled)
+        {
+            SecondaryMotionGroup* g = FindSecondaryMotionGroup(id);
+            if (g == nullptr) return false;
+            g->Enabled = enabled;
+            return true;
+        }
+
+        bool GetSecondaryMotionGroupEnabled(std::string_view id, bool& outEnabled) const
+        {
+            const SecondaryMotionGroup* g = FindSecondaryMotionGroup(id);
+            if (g == nullptr) return false;
+            outEnabled = g->Enabled;
+            return true;
+        }
+
     private:
+
+        bool ValidateSecondaryMotionGroupBoneCompatibility(const SecondaryMotionGroup& group) const
+        {
+            // If a bone is explicitly classified as an auxiliary, its aux type must match group type.
+            // If classified as a non-secondary aux type (Twist/Corrective) or mismatched secondary type, reject.
+            for (const auto& chain : group.Chains)
+            {
+                for (const auto& bone : chain.Bones)
+                {
+                    const AuxiliaryBoneClassification* c = FindAuxiliaryBoneClassification(bone);
+                    if (c == nullptr) continue;
+                    if (!SecondaryMotionGroupTypeMatchesAuxiliary(c->Type, group.Type))
+                        return false;
+                }
+            }
+            return true;
+        }
+
+        // Returns true when group shares any bone with another existing group (excluding ignoreId).
+        bool HasSecondaryMotionGroupBoneConflict(const SecondaryMotionGroup& group, std::string_view ignoreId) const
+        {
+            for (const auto& other : SecondaryMotionGroups)
+            {
+                if (!ignoreId.empty() && other.Id == ignoreId) continue;
+                for (const auto& chainA : group.Chains)
+                    for (const auto& boneA : chainA.Bones)
+                        for (const auto& chainB : other.Chains)
+                            for (const auto& boneB : chainB.Bones)
+                                if (boneA == boneB) return true;
+            }
+            return false;
+        }
 
         DeformationChain* FindDeformationChain(std::string_view id)
         {
@@ -1027,6 +1142,10 @@ namespace KomaEngine::Rig
                     for (const AuxiliaryBoneWeight& aux : seg.Auxiliaries)
                         AppendUniqueKnownBoneRef(out, aux.Bone);
             }
+            for (const SecondaryMotionGroup& g : SecondaryMotionGroups)
+                for (const SecondaryMotionChain& ch : g.Chains)
+                    for (const BoneRef& b : ch.Bones)
+                        AppendUniqueKnownBoneRef(out, b);
             return out;
         }
     };

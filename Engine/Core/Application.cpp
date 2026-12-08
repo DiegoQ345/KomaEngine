@@ -3,6 +3,15 @@
 #include "Animation/AnimationArtisticParameters.hpp"
 #include "Animation/AnimationCurve.hpp"
 #include "Animation/AnticipationModifier.hpp"
+// TEMP 08-173B secondary motion visual demo
+#include "Animation/DeformableRigPose.hpp"
+#include "Animation/ReferencePose.hpp"
+#include "Animation/SemanticPose.hpp"
+#include "Animation/SemanticPoseApplier.hpp"
+#include "Animation/SecondaryMotionSolver.hpp"
+#include "Rig/SecondaryMotionGroup.hpp"
+#include "Rig/SkeletonProfile.hpp"
+#include <GLFW/glfw3.h>
 #include "Animation/BoneInspector.hpp"
 #include "Animation/SkinWeightDiagnostics.hpp"
 #include "Animation/Pose.hpp"
@@ -980,6 +989,181 @@ void Application::Run()
     logAnticipationState();
     anticipationStateChanged = false;
 
+    // ================= TEMP 08-173B: Yanagi Secondary Motion visual demo =================
+    // Activated only by env var. Remove after human visual validation.
+    const bool secondaryMotionDemoActive = []() {
+        const char* v = std::getenv("KOMA_YANAGI_SECONDARY_MOTION_DEMO");
+        return v && std::string(v) == "1";
+    }();
+    struct SecondaryMotionDemo {
+        bool active = false;
+        bool secondaryEnabled = true;
+        bool primaryPlaying = true;
+        float phase = 0.0f; // seconds
+        float speed = 1.2f;
+        std::vector<std::string> nodeNames;
+        std::vector<std::size_t> nodeParents;
+        std::vector<glm::mat4> bindLocals;
+        KomaEngine::Rig::SkeletonProfile motionProfile{"YanagiSecondaryMotionDemo"};
+        std::vector<KomaEngine::Rig::SecondaryMotionGroup> groups;
+        KomaEngine::Animation::SecondaryMotionSettings settings;
+        KomaEngine::Animation::SecondaryMotionSolver solver{KomaEngine::Animation::SecondaryMotionSettings{}};
+        KomaEngine::Animation::SecondaryMotionState state;
+        std::shared_ptr<const Model> model;
+        ModelRenderer* renderer = nullptr;
+        std::vector<std::size_t> hairIndices;
+        int mode = 3; // 1 neutral,2 primary no sec,3 primary+sec,4 stopped settle,5 replay,6 disabled compare
+    } smDemo;
+    auto smSetWindowStatus = [&](const char* extra){
+        if (!secondaryMotionDemoActive) return;
+        std::string title = std::string("KomaEngine - 08-173B SecondaryMotionDemo | ")
+            + (smDemo.secondaryEnabled ? "SECONDARY MOTION: ON" : "SECONDARY MOTION: OFF")
+            + " | " + (smDemo.primaryPlaying ? "PRIMARY MOTION: PLAYING" : "PRIMARY MOTION: STOPPED")
+            + " | mode=" + std::to_string(smDemo.mode)
+            + (extra && *extra ? std::string(" | ") + extra : "");
+        glfwSetWindowTitle(window.GetHandle(), title.c_str());
+    };
+    auto smApplyFrame = [&](float dt){
+        if (!smDemo.active || !smDemo.model || !smDemo.renderer) return;
+        // primary pose (deterministic head+spine yaw). Motion moves parents, not secondary bones.
+        float headYaw = 0.0f; float spineYaw = 0.0f;
+        if (smDemo.primaryPlaying && smDemo.mode != 1) {
+            // smooth back-and-forth motion
+            float s = std::sin(smDemo.phase * 1.6f);
+            headYaw = 35.0f * s;
+            spineYaw = 12.0f * s;
+        }
+        KomaEngine::Animation::SemanticPose pose;
+        using KomaEngine::Rig::SemanticRoleKey; using KomaEngine::Rig::SemanticRole; using KomaEngine::Rig::Laterality;
+        if (std::abs(spineYaw) > 0.0001f) pose.SetRotation(SemanticRoleKey(SemanticRole("Spine"), Laterality::Center, std::nullopt), glm::normalize(glm::angleAxis(glm::radians(spineYaw), glm::vec3(0,1,0))));
+        if (std::abs(headYaw) > 0.0001f) pose.SetRotation(SemanticRoleKey(SemanticRole("Head"), Laterality::Center, std::nullopt), glm::normalize(glm::angleAxis(glm::radians(headYaw), glm::vec3(0,1,0))));
+
+        // reference pose for applier (bind)
+        KomaEngine::ReferencePose refPose;
+        auto refOpt = KomaEngine::ReferencePose::CaptureBindPose(*smDemo.model);
+        if (!refOpt || !refOpt->IsValid()) return;
+        refPose = *refOpt;
+        auto applyRes = KomaEngine::Animation::ApplySemanticPoseToRig(smDemo.motionProfile, refPose, *smDemo.model, pose);
+        if (!applyRes.Ok) return;
+        std::vector<glm::mat4> primaryLocals = applyRes.Pose.LocalTransforms;
+
+        std::vector<glm::mat4> finalLocals = primaryLocals;
+        if (smDemo.secondaryEnabled && smDemo.mode != 2 && smDemo.mode != 6) {
+            // keep solver active (even when primary stopped, mode 4) so settling is observable
+            auto res = smDemo.solver.Update(smDemo.groups, primaryLocals, smDemo.nodeNames, smDemo.nodeParents, dt, smDemo.state);
+            if (res.Ok) finalLocals = std::move(res.NodeLocalTransforms);
+        } else {
+            // OFF / compare mode: ensure no residual (reset dynamics to primary)
+            // We still call reset-like behavior by syncing state through a disabled update
+            auto groupsOff = smDemo.groups;
+            for (auto& g : groupsOff) g.Enabled = false;
+            auto res = smDemo.solver.Update(groupsOff, primaryLocals, smDemo.nodeNames, smDemo.nodeParents, dt, smDemo.state);
+            if (res.Ok) finalLocals = std::move(res.NodeLocalTransforms); // equals primary
+        }
+
+        const SkinningBuildResult skin = BuildSkinningData(*smDemo.model, finalLocals);
+        smDemo.renderer->UpdateSkinningData(skin);
+    };
+
+    if (secondaryMotionDemoActive)
+    {
+        smDemo.active = true;
+        smDemo.model = characterModel;
+        smDemo.renderer = &characterRenderer;
+        // Build node arrays
+        smDemo.nodeNames.clear(); smDemo.nodeParents.clear(); smDemo.bindLocals.clear();
+        std::size_t dfsIndex = 0; bool hierOk = true;
+        std::function<void(const ModelNode&, std::size_t)> walk = [&](const ModelNode& node, std::size_t parent){
+            if (!hierOk || dfsIndex >= characterModel->NodeTable.size()) { hierOk=false; return; }
+            const auto& tn = characterModel->NodeTable[dfsIndex];
+            if (!tn || tn->Name != node.Name) { hierOk=false; return; }
+            smDemo.nodeNames.push_back(node.Name); smDemo.nodeParents.push_back(parent); smDemo.bindLocals.push_back(node.LocalTransform);
+            std::size_t cur = dfsIndex++;
+            for (auto& cnode : node.Children) { walk(cnode, cur); if(!hierOk) return; }
+        };
+        walk(characterModel->RootNode, static_cast<std::size_t>(-1));
+        hierOk = hierOk && (smDemo.nodeNames.size() == characterModel->NodeTable.size());
+
+        auto findByName = [&](const std::string& name)->std::size_t{ for(std::size_t i=0;i<smDemo.nodeNames.size();++i) if(smDemo.nodeNames[i]==name) return i; return (std::size_t)-1; };
+        auto makeChain = [&](const std::string& chainId, const std::vector<std::string>& boneNames)->KomaEngine::Rig::SecondaryMotionChain {
+            KomaEngine::Rig::SecondaryMotionChain chain; chain.Id = chainId;
+            for (auto& hn : boneNames) {
+                std::size_t idx = findByName(hn);
+                if (idx == (std::size_t)-1) { Logger::Warning("[08-173B] hair bone not found: " + hn); continue; }
+                std::vector<std::string> segs; std::size_t cur=idx; while(cur < smDemo.nodeNames.size()){ segs.push_back(smDemo.nodeNames[cur]); cur = smDemo.nodeParents[cur]; if(segs.size()>smDemo.nodeNames.size()+2) break; }
+                std::reverse(segs.begin(), segs.end()); chain.Bones.push_back(KomaEngine::Rig::BoneRef(segs));
+            }
+            return chain;
+        };
+        auto makeGroup = [&](const std::string& id, const std::vector<KomaEngine::Rig::SecondaryMotionChain>& chains)->KomaEngine::Rig::SecondaryMotionGroup {
+            KomaEngine::Rig::SecondaryMotionGroup g; g.Id=id; g.Type=KomaEngine::Rig::SecondaryMotionGroupType::Hair; g.Enabled=true;
+            g.Stiffness=0.25f; g.Damping=0.18f; g.GravityX=0.0f; g.GravityY=-9.8f; g.GravityZ=0.0f; g.Limits.MaxAngleDegrees=35.0f;
+            g.Chains = chains; return g;
+        };
+
+        // 08-173G: corrected coverage (no bone overlap between chains/groups). Evidence: 08-173F CSVs.
+        // HairB main is a continuous chain through HairB_04 -> HairB_String_01..06 (covers HairB + HairB_String main).
+        // HairB_StringA/B and HairbandA/B branch off but use distinct bones only.
+        // HairG branches off HairF_02 (distinct bones). HairF uses full 01..05 (replaces 01..03).
+        smDemo.groups.clear();
+        smDemo.hairIndices.clear();
+        smDemo.groups.push_back(makeGroup("yanagi.hair.B_main", { makeChain("hair.B.main", {"Ctr_HairB_01","Ctr_HairB_02","Ctr_HairB_03","Ctr_HairB_04","Ctr_HairB_String_01","Ctr_HairB_String_02","Ctr_HairB_String_03","Ctr_HairB_String_04","Ctr_HairB_String_05","Ctr_HairB_String_06"}) }));
+        smDemo.groups.push_back(makeGroup("yanagi.hair.B_strings", { makeChain("hair.B.stringA", {"Ctr_HairB_StringA_01","Ctr_HairB_StringA_02"}), makeChain("hair.B.stringB", {"Ctr_HairB_StringB_01","Ctr_HairB_StringB_02"}) }));
+        smDemo.groups.push_back(makeGroup("yanagi.hair.bands", { makeChain("hair.bandA", {"Ctr_HairbandA_01","Ctr_HairbandA_02"}), makeChain("hair.bandB", {"Ctr_HairbandB_01","Ctr_HairbandB_02"}) }));
+        smDemo.groups.push_back(makeGroup("yanagi.hair.C", { makeChain("hair.C", {"Ctr_HairC_01","Ctr_HairC_02","Ctr_HairC_03"}) }));
+        smDemo.groups.push_back(makeGroup("yanagi.hair.D", { makeChain("hair.D", {"Ctr_HairD_01","Ctr_HairD_02","Ctr_HairD_03"}) }));
+        smDemo.groups.push_back(makeGroup("yanagi.hair.E", { makeChain("hair.E", {"Ctr_HairE_01","Ctr_HairE_02","Ctr_HairE_03"}) }));
+        smDemo.groups.push_back(makeGroup("yanagi.hair.F_full", { makeChain("hair.F.full", {"Ctr_HairF_01","Ctr_HairF_02","Ctr_HairF_03","Ctr_HairF_04","Ctr_HairF_05"}) }));
+        smDemo.groups.push_back(makeGroup("yanagi.hair.G", { makeChain("hair.G", {"Ctr_HairG_01","Ctr_HairG_02","Ctr_HairG_03"}) }));
+        smDemo.groups.push_back(makeGroup("yanagi.hair.A", { makeChain("hair.A", {"Ctr_HairA"}) }));
+
+        // Keep hairIndices for reference (F chain) used by debug/log context
+        for (auto& hn : std::vector<std::string>{"Ctr_HairF_01","Ctr_HairF_02","Ctr_HairF_03","Ctr_HairF_04","Ctr_HairF_05"}) {
+            smDemo.hairIndices.push_back(findByName(hn));
+        }
+
+        std::size_t totalBones = 0; for (auto& g : smDemo.groups) for (auto& ch : g.Chains) totalBones += ch.Bones.size();
+        Logger::Info("[08-173B/G] SecondaryMotion groups=" + std::to_string(smDemo.groups.size()) + " chainsTotalBones=" + std::to_string(totalBones) + " (corrected coverage, no overlaps)");
+
+        smDemo.settings.FixedTimeStepSeconds = 1.0f/60.0f; smDemo.settings.MaxSubStepsPerUpdate = 8; smDemo.settings.GravityInfluence = 0.25f; smDemo.settings.AutoResetAngleThresholdRadians = 0.0f;
+        smDemo.solver = KomaEngine::Animation::SecondaryMotionSolver(smDemo.settings);
+
+        // Primary motion profile (semantic roles only)
+        auto AddRole = [&](const char* role, KomaEngine::Rig::Laterality lat, const std::string& path) {
+            smDemo.motionProfile.AddBoneRef(KomaEngine::Rig::BoneRef::FromPathString(path));
+            smDemo.motionProfile.AddSemanticAssociation(KomaEngine::Rig::SemanticRole(role), lat, std::nullopt, KomaEngine::Rig::BoneRef::FromPathString(path));
+        };
+        const std::string P = "RootNode/Avatar_Female_Size03_Yanagi/Bip001/Bip001 Pelvis";
+        const std::string S = P + "/Bip001 Spine";
+        const std::string S1 = S + "/Bip001 Spine1";
+        const std::string S2 = S1 + "/Bip001 Spine2";
+        AddRole("Spine", KomaEngine::Rig::Laterality::Center, S1);
+        AddRole("Head",  KomaEngine::Rig::Laterality::Center, S2 + "/Bip001 Neck/Bip001 Head");
+        AddRole("RootPelvis", KomaEngine::Rig::Laterality::Center, P);
+
+        smDemo.solver.ResetAll(smDemo.groups, smDemo.bindLocals, smDemo.nodeNames, smDemo.nodeParents, smDemo.state);
+        smDemo.secondaryEnabled = true;
+        smDemo.primaryPlaying = true;
+        smDemo.mode = 3;
+        smDemo.phase = 0.0f;
+
+        // Disable anticipation ownership of skinning when demo is active
+        anticipationReady = false;
+        anticipationEnabled = false;
+
+        if (!hierOk) {
+            Logger::Warning("[08-173B] hierarchy mismatch; demo disabled");
+            smDemo.active = false;
+        } else {
+            Logger::Info("[08-173B] Secondary Motion demo ACTIVE (KOMA_YANAGI_SECONDARY_MOTION_DEMO=1)");
+            Logger::Info("[08-173B] Controls: 1 neutral, 2 primary no secondary, 3 primary+secondary, 4 stop primary (settle), 5 reset+replay, 6 secondary OFF compare, R reset, ESC quit");
+            smSetWindowStatus("ready");
+            smApplyFrame(0.0f);
+        }
+    }
+    // ================= END TEMP 08-173B =================
+
+
     Input input(window.GetHandle());
     CameraController cameraController(camera, input, window);
 
@@ -1163,6 +1347,24 @@ void Application::Run()
             anticipationParameters.SetAnticipation(anticipationIntensity);
             anticipationStateChanged = true;
         }
+
+        // TEMP 08-173B demo keys (direct GLFW, env-gated)
+        if (smDemo.active)
+        {
+            auto kdown = [&](int k){ return glfwGetKey(window.GetHandle(), k) == GLFW_PRESS; };
+            static bool p1=false,p2=false,p3=false,p4=false,p5=false,p6=false,pR=false;
+            bool n1=kdown(GLFW_KEY_1), n2=kdown(GLFW_KEY_2), n3=kdown(GLFW_KEY_3), n4=kdown(GLFW_KEY_4), n5=kdown(GLFW_KEY_5), n6=kdown(GLFW_KEY_6), nR=kdown(GLFW_KEY_R);
+            bool changed = false;
+            if (n1 && !p1) { smDemo.mode = 1; smDemo.primaryPlaying = false; smDemo.phase = 0.0f; smDemo.secondaryEnabled = true; smDemo.solver.ResetAll(smDemo.groups, smDemo.bindLocals, smDemo.nodeNames, smDemo.nodeParents, smDemo.state); changed = true; Logger::Info("[08-173B] Mode 1: neutral"); }
+            if (n2 && !p2) { smDemo.mode = 2; smDemo.primaryPlaying = true; smDemo.secondaryEnabled = false; smDemo.solver.ResetAll(smDemo.groups, smDemo.bindLocals, smDemo.nodeNames, smDemo.nodeParents, smDemo.state); changed = true; Logger::Info("[08-173B] Mode 2: primary motion, SECONDARY OFF"); }
+            if (n3 && !p3) { smDemo.mode = 3; smDemo.primaryPlaying = true; smDemo.secondaryEnabled = true; smDemo.solver.ResetAll(smDemo.groups, smDemo.bindLocals, smDemo.nodeNames, smDemo.nodeParents, smDemo.state); changed = true; Logger::Info("[08-173B] Mode 3: primary motion, SECONDARY ON"); }
+            if (n4 && !p4) { smDemo.mode = 4; smDemo.primaryPlaying = false; smDemo.secondaryEnabled = true; /* keep state for settling */ changed = true; Logger::Info("[08-173B] Mode 4: primary stopped, observe settling (secondary ON)"); }
+            if (n5 && !p5) { smDemo.mode = 5; smDemo.primaryPlaying = true; smDemo.secondaryEnabled = true; smDemo.phase = 0.0f; smDemo.solver.ResetAll(smDemo.groups, smDemo.bindLocals, smDemo.nodeNames, smDemo.nodeParents, smDemo.state); changed = true; Logger::Info("[08-173B] Mode 5: reset state + replay"); }
+            if (n6 && !p6) { smDemo.mode = 6; smDemo.primaryPlaying = true; smDemo.secondaryEnabled = false; changed = true; Logger::Info("[08-173B] Mode 6: SECONDARY OFF compare (same primary)"); }
+            if (nR && !pR) { smDemo.phase = 0.0f; smDemo.primaryPlaying = true; smDemo.secondaryEnabled = true; smDemo.mode = 3; smDemo.solver.ResetAll(smDemo.groups, smDemo.bindLocals, smDemo.nodeNames, smDemo.nodeParents, smDemo.state); changed = true; Logger::Info("[08-173B] Reset demo"); }
+            p1=n1;p2=n2;p3=n3;p4=n4;p5=n5;p6=n6;pR=nR;
+            if (changed) smSetWindowStatus("key");
+        }
         prevF5 = nowF5;
         prevF6 = nowF6;
         prevF7 = nowF7;
@@ -1345,6 +1547,17 @@ void Application::Run()
             rebuildAnticipation();
             logAnticipationState();
             anticipationStateChanged = false;
+        }
+
+        // TEMP 08-173B per-frame update
+        if (smDemo.active)
+        {
+            if (smDemo.primaryPlaying) smDemo.phase += deltaTime;
+            smApplyFrame(deltaTime);
+            // update title periodically (every ~0.25s) to avoid spamming
+            static float smTitleAccum = 0.0f;
+            smTitleAccum += deltaTime;
+            if (smTitleAccum > 0.25f) { smTitleAccum = 0.0f; smSetWindowStatus(nullptr); }
         }
 
         Update(deltaTime);

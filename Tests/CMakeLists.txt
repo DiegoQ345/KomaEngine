@@ -393,6 +393,72 @@ if(KOMA_BUILD_TESTS)
         LABELS "pure;animation;rig"
     )
 
+    # 08-170 PosePipeline (pure orchestration)
+    add_executable(KomaEnginePosePipelineTests
+        Pure/Animation/pose_pipeline_test.cpp
+    )
+    target_compile_features(KomaEnginePosePipelineTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEnginePosePipelineTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEnginePosePipelineTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEnginePosePipelineTests COMMAND KomaEnginePosePipelineTests)
+    set_tests_properties(KomaEnginePosePipelineTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
+
+    # 08-172 Secondary motion solver (pure, spring-damper, fixed timestep)
+    add_executable(KomaEngineSecondaryMotionSolverTests
+        Pure/Animation/secondary_motion_solver_test.cpp
+    )
+    target_compile_features(KomaEngineSecondaryMotionSolverTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineSecondaryMotionSolverTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineSecondaryMotionSolverTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineSecondaryMotionSolverTests COMMAND KomaEngineSecondaryMotionSolverTests)
+    set_tests_properties(KomaEngineSecondaryMotionSolverTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
+
+    # 08-173 Secondary motion integration (local->global->palette pipeline)
+    add_executable(KomaEngineSecondaryMotionIntegrationTests
+        Pure/Animation/secondary_motion_integration_test.cpp
+    )
+    target_compile_features(KomaEngineSecondaryMotionIntegrationTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineSecondaryMotionIntegrationTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+        ${PROJECT_SOURCE_DIR}/Dependencies/GLAD/include
+    )
+    target_link_libraries(KomaEngineSecondaryMotionIntegrationTests PRIVATE glm::glm KomaEngineRig Engine)
+    add_test(NAME KomaEngineSecondaryMotionIntegrationTests COMMAND KomaEngineSecondaryMotionIntegrationTests)
+
+    # 08-173G hair coverage config (partition, no-overlap)
+    add_executable(KomaEngineSecondaryMotionHairCoverageConfigTests
+        Pure/Animation/secondary_motion_hair_coverage_config_test.cpp
+    )
+    target_compile_features(KomaEngineSecondaryMotionHairCoverageConfigTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineSecondaryMotionHairCoverageConfigTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+        ${PROJECT_SOURCE_DIR}/Dependencies/GLAD/include
+    )
+    target_link_libraries(KomaEngineSecondaryMotionHairCoverageConfigTests PRIVATE glm::glm KomaEngineRig Engine)
+
+    add_test(NAME KomaEngineSecondaryMotionHairCoverageConfigTests COMMAND KomaEngineSecondaryMotionHairCoverageConfigTests)
+
+
+
+    set_tests_properties(KomaEngineSecondaryMotionIntegrationTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
+
     # 08-138 MotionIO interfaces/registry/dummies (pure, no external tools/formats)
     add_executable(KomaEngineMotionIOTests
         Pure/MotionIO/motion_io_test.cpp

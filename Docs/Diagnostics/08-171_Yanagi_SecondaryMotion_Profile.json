@@ -1,0 +1,365 @@
+{
+  "format": "KomaEngine.SkeletonProfile",
+  "schemaVersion": {
+    "major": 1,
+    "minor": 0
+  },
+  "profile": {
+    "name": "Yanagi_SecondaryMotion_08-171",
+    "id": "yanagi.secondary.motion.08-171",
+    "description": "Yanagi profile with secondary motion groups (config only)",
+    "author": "KomaEngine",
+    "version": {
+      "major": 1,
+      "minor": 0
+    }
+  },
+  "boneRefs": [
+    {
+      "pathSegments": [
+        "Character",
+        "Root",
+        "Pelvis"
+      ],
+      "displayName": ""
+    },
+    {
+      "pathSegments": [
+        "Character",
+        "Root",
+        "Pelvis",
+        "Spine"
+      ],
+      "displayName": ""
+    },
+    {
+      "pathSegments": [
+        "Character",
+        "Root",
+        "Pelvis",
+        "Spine",
+        "Head"
+      ],
+      "displayName": ""
+    },
+    {
+      "pathSegments": [
+        "Character",
+        "Root",
+        "Pelvis",
+        "Spine",
+        "Head",
+        "Ctr_HairF_01"
+      ],
+      "displayName": ""
+    },
+    {
+      "pathSegments": [
+        "Character",
+        "Root",
+        "Pelvis",
+        "Spine",
+        "Head",
+        "Ctr_HairF_01",
+        "Ctr_HairF_02"
+      ],
+      "displayName": ""
+    },
+    {
+      "pathSegments": [
+        "Character",
+        "Root",
+        "Pelvis",
+        "Spine",
+        "Head",
+        "Ctr_HairF_01",
+        "Ctr_HairF_02",
+        "Ctr_HairF_03"
+      ],
+      "displayName": ""
+    },
+    {
+      "pathSegments": [
+        "Character",
+        "Root",
+        "Pelvis",
+        "Spine",
+        "Ctr_HairbandA_01"
+      ],
+      "displayName": ""
+    },
+    {
+      "pathSegments": [
+        "Character",
+        "Root",
+        "Pelvis",
+        "Spine",
+        "Ctr_HairbandA_01",
+        "Ctr_HairbandA_02"
+      ],
+      "displayName": ""
+    }
+  ],
+  "semanticAssociations": [],
+  "bodyGroups": [
+    {
+      "id": "Hair",
+      "name": "Hair",
+      "bones": [
+        {
+          "pathSegments": [
+            "Character",
+            "Root",
+            "Pelvis",
+            "Spine",
+            "Head",
+            "Ctr_HairF_01"
+          ],
+          "displayName": ""
+        },
+        {
+          "pathSegments": [
+            "Character",
+            "Root",
+            "Pelvis",
+            "Spine",
+            "Head",
+            "Ctr_HairF_01",
+            "Ctr_HairF_02"
+          ],
+          "displayName": ""
+        },
+        {
+          "pathSegments": [
+            "Character",
+            "Root",
+            "Pelvis",
+            "Spine",
+            "Head",
+            "Ctr_HairF_01",
+            "Ctr_HairF_02",
+            "Ctr_HairF_03"
+          ],
+          "displayName": ""
+        }
+      ]
+    },
+    {
+      "id": "Accessories",
+      "name": "Accessories",
+      "bones": [
+        {
+          "pathSegments": [
+            "Character",
+            "Root",
+            "Pelvis",
+            "Spine",
+            "Ctr_HairbandA_01"
+          ],
+          "displayName": ""
+        },
+        {
+          "pathSegments": [
+            "Character",
+            "Root",
+            "Pelvis",
+            "Spine",
+            "Ctr_HairbandA_01",
+            "Ctr_HairbandA_02"
+          ],
+          "displayName": ""
+        }
+      ]
+    }
+  ],
+  "boneTypeClassifications": [],
+  "deformationChains": [],
+  "auxiliaryClassifications": [
+    {
+      "boneRef": {
+        "pathSegments": [
+          "Character",
+          "Root",
+          "Pelvis",
+          "Spine",
+          "Head",
+          "Ctr_HairF_01"
+        ],
+        "displayName": ""
+      },
+      "auxiliaryBoneType": "Hair",
+      "reference": null,
+      "secondaryGroupId": null
+    },
+    {
+      "boneRef": {
+        "pathSegments": [
+          "Character",
+          "Root",
+          "Pelvis",
+          "Spine",
+          "Head",
+          "Ctr_HairF_01",
+          "Ctr_HairF_02"
+        ],
+        "displayName": ""
+      },
+      "auxiliaryBoneType": "Hair",
+      "reference": null,
+      "secondaryGroupId": null
+    },
+    {
+      "boneRef": {
+        "pathSegments": [
+          "Character",
+          "Root",
+          "Pelvis",
+          "Spine",
+          "Head",
+          "Ctr_HairF_01",
+          "Ctr_HairF_02",
+          "Ctr_HairF_03"
+        ],
+        "displayName": ""
+      },
+      "auxiliaryBoneType": "Hair",
+      "reference": null,
+      "secondaryGroupId": null
+    },
+    {
+      "boneRef": {
+        "pathSegments": [
+          "Character",
+          "Root",
+          "Pelvis",
+          "Spine",
+          "Ctr_HairbandA_01"
+        ],
+        "displayName": ""
+      },
+      "auxiliaryBoneType": "Accessory",
+      "reference": null,
+      "secondaryGroupId": null
+    },
+    {
+      "boneRef": {
+        "pathSegments": [
+          "Character",
+          "Root",
+          "Pelvis",
+          "Spine",
+          "Ctr_HairbandA_01",
+          "Ctr_HairbandA_02"
+        ],
+        "displayName": ""
+      },
+      "auxiliaryBoneType": "Accessory",
+      "reference": null,
+      "secondaryGroupId": null
+    }
+  ],
+  "correctiveBoneDrivers": [],
+  "secondaryMotionGroups": [
+    {
+      "id": "yanagi.hair.front",
+      "type": "Hair",
+      "enabled": true,
+      "stiffness": 0.25,
+      "damping": 0.18000000715255737,
+      "gravity": [
+        0.0,
+        -9.800000190734863,
+        0.0
+      ],
+      "limits": {
+        "maxAngleDegrees": 35.0
+      },
+      "chains": [
+        {
+          "id": "hair.front.F",
+          "bones": [
+            {
+              "pathSegments": [
+                "Character",
+                "Root",
+                "Pelvis",
+                "Spine",
+                "Head",
+                "Ctr_HairF_01"
+              ],
+              "displayName": ""
+            },
+            {
+              "pathSegments": [
+                "Character",
+                "Root",
+                "Pelvis",
+                "Spine",
+                "Head",
+                "Ctr_HairF_01",
+                "Ctr_HairF_02"
+              ],
+              "displayName": ""
+            },
+            {
+              "pathSegments": [
+                "Character",
+                "Root",
+                "Pelvis",
+                "Spine",
+                "Head",
+                "Ctr_HairF_01",
+                "Ctr_HairF_02",
+                "Ctr_HairF_03"
+              ],
+              "displayName": ""
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "yanagi.accessory.hairbandA",
+      "type": "Accessory",
+      "enabled": true,
+      "stiffness": 0.550000011920929,
+      "damping": 0.30000001192092896,
+      "gravity": [
+        0.0,
+        -4.0,
+        0.0
+      ],
+      "limits": {
+        "maxAngleDegrees": 20.0
+      },
+      "chains": [
+        {
+          "id": "acc.hairbandA",
+          "bones": [
+            {
+              "pathSegments": [
+                "Character",
+                "Root",
+                "Pelvis",
+                "Spine",
+                "Ctr_HairbandA_01"
+              ],
+              "displayName": ""
+            },
+            {
+              "pathSegments": [
+                "Character",
+                "Root",
+                "Pelvis",
+                "Spine",
+                "Ctr_HairbandA_01",
+                "Ctr_HairbandA_02"
+              ],
+              "displayName": ""
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

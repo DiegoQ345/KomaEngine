@@ -362,12 +362,36 @@ namespace KomaEngine::Rig
                 root["correctiveBoneDrivers"].push_back(std::move(j));
             }
 
+            // 08-171 secondary motion groups (config only, optional for old profiles)
+            root["secondaryMotionGroups"] = json::array();
+            for (const SecondaryMotionGroup& g : profile.SecondaryMotionGroups)
+            {
+                json j = json::object();
+                j["id"] = g.Id;
+                j["type"] = std::string(ToString(g.Type));
+                j["enabled"] = g.Enabled;
+                j["stiffness"] = g.Stiffness;
+                j["damping"] = g.Damping;
+                j["gravity"] = {g.GravityX, g.GravityY, g.GravityZ};
+                j["limits"] = json::object({{"maxAngleDegrees", g.Limits.MaxAngleDegrees}});
+                j["chains"] = json::array();
+                for (const SecondaryMotionChain& chain : g.Chains)
+                {
+                    json cj = json::object();
+                    cj["id"] = chain.Id;
+                    cj["bones"] = json::array();
+                    for (const BoneRef& b : chain.Bones) cj["bones"].push_back(SerializeBoneRef(b));
+                    j["chains"].push_back(std::move(cj));
+                }
+                root["secondaryMotionGroups"].push_back(std::move(j));
+            }
+
             return root;
         }
 
         bool ParseProfile(const json& root, SkeletonProfile& outProfile, std::vector<SkeletonProfileSerializationError>& errors)
         {
-            if (!RejectUnknownKeys(root, {"format","schemaVersion","profile","boneRefs","semanticAssociations","bodyGroups","boneTypeClassifications","deformationChains","auxiliaryClassifications","correctiveBoneDrivers"}, "", errors)) return false;
+            if (!RejectUnknownKeys(root, {"format","schemaVersion","profile","boneRefs","semanticAssociations","bodyGroups","boneTypeClassifications","deformationChains","auxiliaryClassifications","correctiveBoneDrivers","secondaryMotionGroups"}, "", errors)) return false;
             // format
             if (!HasKey(root, "format")) { AddErr(errors, SkeletonProfileSerializationErrorKind::MissingRequiredField, "Missing format", "format"); return false; }
             if (!root["format"].is_string()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "format must be string", "format"); return false; }
@@ -660,6 +684,111 @@ namespace KomaEngine::Rig
                 }
             }
 
+            // secondaryMotionGroups (08-171, optional for backward compatibility)
+            if (HasKey(root, "secondaryMotionGroups"))
+            {
+                if (!RequireArray(root["secondaryMotionGroups"], "secondaryMotionGroups", errors)) return false;
+                for (std::size_t i = 0; i < root["secondaryMotionGroups"].size(); ++i)
+                {
+                    const json& g = root["secondaryMotionGroups"][i];
+                    const std::string gp = "secondaryMotionGroups[" + std::to_string(i) + "]";
+                    if (!RequireObject(g, gp, errors)) return false;
+                    if (!RejectUnknownKeys(g, {"id","type","enabled","stiffness","damping","gravity","limits","chains"}, gp, errors)) return false;
+                    for (const char* k : {"id","type","enabled","stiffness","damping","gravity","limits","chains"})
+                        if (!HasKey(g, k)) { AddErr(errors, SkeletonProfileSerializationErrorKind::MissingRequiredField, std::string("secondaryMotionGroup missing ") + k, gp); return false; }
+
+                    SecondaryMotionGroup group;
+                    if (!g["id"].is_string()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "id must be string", gp + ".id"); return false; }
+                    group.Id = g["id"].get<std::string>();
+                    if (group.Id.empty()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "id must not be empty", gp + ".id"); return false; }
+
+                    if (!g["type"].is_string()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "type must be string", gp + ".type"); return false; }
+                    if (!ParseSecondaryMotionGroupType(g["type"].get<std::string>(), group.Type)) { AddErr(errors, SkeletonProfileSerializationErrorKind::UnknownEnumValue, "Unknown secondaryMotionGroup type", gp + ".type"); return false; }
+
+                    if (!g["enabled"].is_boolean()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "enabled must be boolean", gp + ".enabled"); return false; }
+                    group.Enabled = g["enabled"].get<bool>();
+
+                    if (!g["stiffness"].is_number()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "stiffness must be number", gp + ".stiffness"); return false; }
+                    if (!g["damping"].is_number()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "damping must be number", gp + ".damping"); return false; }
+                    group.Stiffness = g["stiffness"].get<float>();
+                    group.Damping = g["damping"].get<float>();
+                    if (!std::isfinite(group.Stiffness) || group.Stiffness < 0.0f || group.Stiffness > 1.0f)
+                    { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "stiffness must be finite and in [0,1]", gp + ".stiffness"); return false; }
+                    if (!std::isfinite(group.Damping) || group.Damping < 0.0f || group.Damping > 1.0f)
+                    { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "damping must be finite and in [0,1]", gp + ".damping"); return false; }
+
+                    if (!RequireArray(g["gravity"], gp + ".gravity", errors)) return false;
+                    if (g["gravity"].size() != 3) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "gravity must have 3 elements", gp + ".gravity"); return false; }
+                    for (int gi = 0; gi < 3; ++gi)
+                    {
+                        if (!g["gravity"][gi].is_number()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "gravity element must be number", gp + ".gravity[" + std::to_string(gi) + "]"); return false; }
+                        float gv = g["gravity"][gi].get<float>();
+                        if (!std::isfinite(gv)) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "gravity element must be finite", gp + ".gravity[" + std::to_string(gi) + "]"); return false; }
+                        if (gi == 0) group.GravityX = gv; else if (gi == 1) group.GravityY = gv; else group.GravityZ = gv;
+                    }
+
+                    if (!RequireObject(g["limits"], gp + ".limits", errors)) return false;
+                    if (!RejectUnknownKeys(g["limits"], {"maxAngleDegrees"}, gp + ".limits", errors)) return false;
+                    if (!HasKey(g["limits"], "maxAngleDegrees")) { AddErr(errors, SkeletonProfileSerializationErrorKind::MissingRequiredField, "limits.maxAngleDegrees is required", gp + ".limits.maxAngleDegrees"); return false; }
+                    if (!g["limits"]["maxAngleDegrees"].is_number()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "maxAngleDegrees must be number", gp + ".limits.maxAngleDegrees"); return false; }
+                    group.Limits.MaxAngleDegrees = g["limits"]["maxAngleDegrees"].get<float>();
+                    if (!std::isfinite(group.Limits.MaxAngleDegrees) || group.Limits.MaxAngleDegrees < 0.0f || group.Limits.MaxAngleDegrees > 180.0f)
+                    { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "maxAngleDegrees must be finite and in [0,180]", gp + ".limits.maxAngleDegrees"); return false; }
+
+                    if (!RequireArray(g["chains"], gp + ".chains", errors)) return false;
+                    if (g["chains"].empty()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "secondaryMotionGroup must have at least one chain", gp + ".chains"); return false; }
+                    for (std::size_t ci = 0; ci < g["chains"].size(); ++ci)
+                    {
+                        const json& cj = g["chains"][ci];
+                        const std::string cp = gp + ".chains[" + std::to_string(ci) + "]";
+                        if (!RequireObject(cj, cp, errors)) return false;
+                        if (!RejectUnknownKeys(cj, {"id","bones"}, cp, errors)) return false;
+                        for (const char* k : {"id","bones"}) if (!HasKey(cj, k)) { AddErr(errors, SkeletonProfileSerializationErrorKind::MissingRequiredField, std::string("chain missing ") + k, cp); return false; }
+                        SecondaryMotionChain chain;
+                        if (!cj["id"].is_string()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "chain id must be string", cp + ".id"); return false; }
+                        chain.Id = cj["id"].get<std::string>();
+                        if (chain.Id.empty()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "chain id must not be empty", cp + ".id"); return false; }
+                        if (!RequireArray(cj["bones"], cp + ".bones", errors)) return false;
+                        if (cj["bones"].empty()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "chain must have at least one bone", cp + ".bones"); return false; }
+                        for (std::size_t bi = 0; bi < cj["bones"].size(); ++bi)
+                        {
+                            BoneRef b;
+                            if (!ParseBoneRef(cj["bones"][bi], cp + ".bones[" + std::to_string(bi) + "]", b, errors)) return false;
+                            if (!b.IsValid()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "invalid BoneRef in secondary motion chain", cp + ".bones[" + std::to_string(bi) + "]"); return false; }
+                            chain.Bones.push_back(std::move(b));
+                        }
+                        group.Chains.push_back(std::move(chain));
+                    }
+
+                    if (!group.IsValidConfig()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "Invalid secondary motion group config: " + group.Id, gp); return false; }
+                    if (prof.HasSecondaryMotionGroup(group.Id)) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "Duplicate secondary motion group id: " + group.Id, gp + ".id"); return false; }
+                    // cross-group bone conflict
+                    for (const auto& other : prof.SecondaryMotionGroups)
+                    {
+                        for (const auto& ca : group.Chains)
+                            for (const auto& ba : ca.Bones)
+                                for (const auto& cb : other.Chains)
+                                    for (const auto& bb : cb.Bones)
+                                        if (ba == bb) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "Secondary motion bone shared across groups: " + ba.ToPathString(), gp); return false; }
+                    }
+                    // aux type compatibility
+                    for (const auto& cch : group.Chains)
+                    {
+                        for (const auto& b : cch.Bones)
+                        {
+                            const AuxiliaryBoneClassification* ac = prof.GetAuxiliaryBoneClassification(b);
+                            if (ac != nullptr && !SecondaryMotionGroupTypeMatchesAuxiliary(ac->Type, group.Type))
+                            {
+                                AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "Secondary motion group bone has incompatible auxiliary type: " + b.ToPathString(), gp);
+                                return false;
+                            }
+                        }
+                    }
+
+                    prof.SecondaryMotionGroups.push_back(std::move(group));
+                }
+            }
+
             outProfile = std::move(prof);
             return true;
         }
@@ -713,6 +842,19 @@ namespace KomaEngine::Rig
                 {
                     AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidReference,
                            "SecondaryGroupId not found: " + *a.SecondaryGroupId, "auxiliaryClassifications[" + std::to_string(i) + "].secondaryGroupId");
+                }
+            }
+
+            for (std::size_t gi = 0; gi < profile.SecondaryMotionGroups.size(); ++gi)
+            {
+                const auto& g = profile.SecondaryMotionGroups[gi];
+                for (std::size_t ci = 0; ci < g.Chains.size(); ++ci)
+                {
+                    for (std::size_t bi = 0; bi < g.Chains[ci].Bones.size(); ++bi)
+                    {
+                        check(g.Chains[ci].Bones[bi],
+                              "secondaryMotionGroups[" + std::to_string(gi) + "].chains[" + std::to_string(ci) + "].bones[" + std::to_string(bi) + "]");
+                    }
                 }
             }
         }
