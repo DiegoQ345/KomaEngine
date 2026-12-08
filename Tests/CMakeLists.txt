@@ -16,6 +16,7 @@ if(KOMA_BUILD_TESTS)
         reference_pose_comparison_test
         two_bone_ik_yanagi_test
         rig_semantic_pose_extractor_test
+        bind_pose_verification_test
     )
 
     foreach(test_target IN LISTS KOMA_TEST_TARGETS)
@@ -31,6 +32,20 @@ if(KOMA_BUILD_TESTS)
     set_tests_properties(KomaEngineRigSemanticPoseExtractorTests PROPERTIES
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
         LABELS "pure;animation;rig"
+    )
+
+    add_test(NAME KomaEngineBindPoseVerificationTests COMMAND bind_pose_verification_test)
+    set_tests_properties(KomaEngineBindPoseVerificationTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "runtime;assets;rig"
+    )
+
+    # 08-169 Yanagi visual deformation diagnostic (manual, renders+captures 6 semantic poses)
+    add_executable(yanagi_visual_deformation_diag yanagi_visual_deformation_diag.cpp)
+    target_link_libraries(yanagi_visual_deformation_diag PRIVATE Engine)
+    target_include_directories(yanagi_visual_deformation_diag PRIVATE
+        ${PROJECT_SOURCE_DIR}/Dependencies/GLAD/include
+        ${PROJECT_SOURCE_DIR}/Tests
     )
 
     # Pure logic tests (no window, no GLFW, no GLAD, no OpenGL context).
@@ -290,6 +305,90 @@ if(KOMA_BUILD_TESTS)
     target_link_libraries(KomaEngineMotionSourcesTests PRIVATE glm::glm KomaEngineRig)
     add_test(NAME KomaEngineMotionSourcesTests COMMAND KomaEngineMotionSourcesTests)
     set_tests_properties(KomaEngineMotionSourcesTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
+
+    # 08-162 Layered animation + body-group masks (pure)
+    add_executable(KomaEngineLayeredAnimationTests
+        Pure/Animation/layered_animation_test.cpp
+    )
+    target_compile_features(KomaEngineLayeredAnimationTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineLayeredAnimationTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+    )
+    target_link_libraries(KomaEngineLayeredAnimationTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineLayeredAnimationTests COMMAND KomaEngineLayeredAnimationTests)
+    set_tests_properties(KomaEngineLayeredAnimationTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
+
+    # 08-163 CharacterAnimationController (pure logic, links Engine for Animation/Logger dependencies)
+    add_executable(KomaEngineCharacterAnimationControllerTests
+        Pure/Animation/character_animation_controller_test.cpp
+    )
+    target_compile_features(KomaEngineCharacterAnimationControllerTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineCharacterAnimationControllerTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+        ${PROJECT_SOURCE_DIR}/Dependencies/GLAD/include
+    )
+    target_link_libraries(KomaEngineCharacterAnimationControllerTests PRIVATE Engine glm::glm)
+    add_test(NAME KomaEngineCharacterAnimationControllerTests COMMAND KomaEngineCharacterAnimationControllerTests)
+    set_tests_properties(KomaEngineCharacterAnimationControllerTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "animation"
+    )
+
+    # 08-164 SemanticPoseApplier (SemanticPose -> rig local transforms, pure)
+    add_executable(KomaEngineSemanticPoseApplierTests
+        Pure/Animation/semantic_pose_applier_test.cpp
+    )
+    target_compile_features(KomaEngineSemanticPoseApplierTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineSemanticPoseApplierTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+        ${PROJECT_SOURCE_DIR}/Dependencies/GLAD/include
+    )
+    target_link_libraries(KomaEngineSemanticPoseApplierTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineSemanticPoseApplierTests COMMAND KomaEngineSemanticPoseApplierTests)
+    set_tests_properties(KomaEngineSemanticPoseApplierTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
+
+    # 08-166 Twist distribution (pure)
+    add_executable(KomaEngineTwistDistributionTests
+        Pure/Animation/twist_distribution_test.cpp
+    )
+    target_compile_features(KomaEngineTwistDistributionTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineTwistDistributionTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+        ${PROJECT_SOURCE_DIR}/Dependencies/GLAD/include
+    )
+    target_link_libraries(KomaEngineTwistDistributionTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineTwistDistributionTests COMMAND KomaEngineTwistDistributionTests)
+    set_tests_properties(KomaEngineTwistDistributionTests PROPERTIES
+        WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
+        LABELS "pure;animation;rig"
+    )
+
+    # 08-167 Corrective bone drivers (pure)
+    add_executable(KomaEngineCorrectiveBoneDriverTests
+        Pure/Animation/corrective_bone_driver_test.cpp
+    )
+    target_compile_features(KomaEngineCorrectiveBoneDriverTests PRIVATE cxx_std_20)
+    target_include_directories(KomaEngineCorrectiveBoneDriverTests PRIVATE
+        ${PROJECT_SOURCE_DIR}/Engine
+        ${PROJECT_SOURCE_DIR}/Tests
+        ${PROJECT_SOURCE_DIR}/Dependencies/GLAD/include
+    )
+    target_link_libraries(KomaEngineCorrectiveBoneDriverTests PRIVATE glm::glm KomaEngineRig)
+    add_test(NAME KomaEngineCorrectiveBoneDriverTests COMMAND KomaEngineCorrectiveBoneDriverTests)
+    set_tests_properties(KomaEngineCorrectiveBoneDriverTests PROPERTIES
         WORKING_DIRECTORY ${PROJECT_SOURCE_DIR}
         LABELS "pure;animation;rig"
     )

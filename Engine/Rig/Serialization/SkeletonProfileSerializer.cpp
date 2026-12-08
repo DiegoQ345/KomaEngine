@@ -3,6 +3,9 @@
 #include "Rig/SkeletonProfileValidator.hpp"
 
 #include <nlohmann/json.hpp>
+#include <glm/geometric.hpp>
+#include <glm/gtc/quaternion.hpp>
+#include <glm/vec3.hpp>
 
 #include <algorithm>
 #include <cmath>
@@ -342,12 +345,29 @@ namespace KomaEngine::Rig
                 root["auxiliaryClassifications"].push_back(std::move(j));
             }
 
+            // 08-167 corrective drivers (additive, optional for old profiles)
+            root["correctiveBoneDrivers"] = json::array();
+            for (const CorrectiveBoneDriverConfig& d : profile.CorrectiveBoneDrivers)
+            {
+                json j = json::object();
+                j["id"] = d.Id;
+                j["correctiveBone"] = SerializeBoneRef(d.CorrectiveBone);
+                j["driverRole"] = SerializeSemanticRoleKey(d.DriverRole);
+                j["measurementAxisLocal"] = {d.MeasurementAxisLocal.x, d.MeasurementAxisLocal.y, d.MeasurementAxisLocal.z};
+                j["maxRotationDelta"] = {d.MaxRotationDelta.w, d.MaxRotationDelta.x, d.MaxRotationDelta.y, d.MaxRotationDelta.z};
+                j["enabled"] = d.Enabled;
+                j["curve"] = json::array();
+                for (const auto& p : d.Curve)
+                    j["curve"].push_back({{"angleDegrees", p.AngleDegrees}, {"weight", p.Weight}});
+                root["correctiveBoneDrivers"].push_back(std::move(j));
+            }
+
             return root;
         }
 
         bool ParseProfile(const json& root, SkeletonProfile& outProfile, std::vector<SkeletonProfileSerializationError>& errors)
         {
-            if (!RejectUnknownKeys(root, {"format","schemaVersion","profile","boneRefs","semanticAssociations","bodyGroups","boneTypeClassifications","deformationChains","auxiliaryClassifications"}, "", errors)) return false;
+            if (!RejectUnknownKeys(root, {"format","schemaVersion","profile","boneRefs","semanticAssociations","bodyGroups","boneTypeClassifications","deformationChains","auxiliaryClassifications","correctiveBoneDrivers"}, "", errors)) return false;
             // format
             if (!HasKey(root, "format")) { AddErr(errors, SkeletonProfileSerializationErrorKind::MissingRequiredField, "Missing format", "format"); return false; }
             if (!root["format"].is_string()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "format must be string", "format"); return false; }
@@ -560,6 +580,84 @@ namespace KomaEngine::Rig
                 else { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "secondaryGroupId must be string or null", cp + ".secondaryGroupId"); return false; }
                 if (!prof.RegisterAuxiliaryBone(b, at, ref, sg))
                 { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "Invalid auxiliary classification for " + b.ToPathString(), cp); return false; }
+            }
+
+            // correctiveBoneDrivers (08-167, optional for backward compatibility)
+            if (HasKey(root, "correctiveBoneDrivers"))
+            {
+                if (!RequireArray(root["correctiveBoneDrivers"], "correctiveBoneDrivers", errors)) return false;
+                for (std::size_t i = 0; i < root["correctiveBoneDrivers"].size(); ++i)
+                {
+                    const json& c = root["correctiveBoneDrivers"][i];
+                    const std::string cp = "correctiveBoneDrivers[" + std::to_string(i) + "]";
+                    if (!RequireObject(c, cp, errors)) return false;
+                    if (!RejectUnknownKeys(c, {"id","correctiveBone","driverRole","measurementAxisLocal","curve","maxRotationDelta","enabled"}, cp, errors)) return false;
+                    for (const char* k : {"id","correctiveBone","driverRole","measurementAxisLocal","curve","maxRotationDelta","enabled"})
+                        if (!HasKey(c, k)) { AddErr(errors, SkeletonProfileSerializationErrorKind::MissingRequiredField, std::string("correctiveBoneDriver missing ") + k, cp); return false; }
+
+                    CorrectiveBoneDriverConfig d;
+                    if (!c["id"].is_string()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "id must be string", cp + ".id"); return false; }
+                    d.Id = c["id"].get<std::string>();
+                    if (d.Id.empty()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "id must not be empty", cp + ".id"); return false; }
+
+                    if (!ParseBoneRef(c["correctiveBone"], cp + ".correctiveBone", d.CorrectiveBone, errors)) return false;
+                    if (!ParseSemanticRoleKey(c["driverRole"], cp + ".driverRole", d.DriverRole, errors)) return false;
+
+                    if (!RequireArray(c["measurementAxisLocal"], cp + ".measurementAxisLocal", errors)) return false;
+                    if (c["measurementAxisLocal"].size() != 3) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "measurementAxisLocal must have 3 elements", cp + ".measurementAxisLocal"); return false; }
+                    for (int ax = 0; ax < 3; ++ax)
+                    {
+                        if (!c["measurementAxisLocal"][ax].is_number()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "measurementAxisLocal element must be number", cp + ".measurementAxisLocal[" + std::to_string(ax) + "]"); return false; }
+                        float v = c["measurementAxisLocal"][ax].get<float>();
+                        if (!std::isfinite(v)) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "measurementAxisLocal element must be finite", cp + ".measurementAxisLocal[" + std::to_string(ax) + "]"); return false; }
+                        if (ax == 0) d.MeasurementAxisLocal.x = v;
+                        if (ax == 1) d.MeasurementAxisLocal.y = v;
+                        if (ax == 2) d.MeasurementAxisLocal.z = v;
+                    }
+                    const float axisLen = glm::length(d.MeasurementAxisLocal);
+                    if (!std::isfinite(axisLen) || axisLen <= 1e-6f) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "measurementAxisLocal must be non-zero finite vector", cp + ".measurementAxisLocal"); return false; }
+
+                    if (!RequireArray(c["maxRotationDelta"], cp + ".maxRotationDelta", errors)) return false;
+                    if (c["maxRotationDelta"].size() != 4) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "maxRotationDelta must have 4 elements [w,x,y,z]", cp + ".maxRotationDelta"); return false; }
+                    float qv[4] = {1,0,0,0};
+                    for (int qi = 0; qi < 4; ++qi)
+                    {
+                        if (!c["maxRotationDelta"][qi].is_number()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "maxRotationDelta element must be number", cp + ".maxRotationDelta[" + std::to_string(qi) + "]"); return false; }
+                        qv[qi] = c["maxRotationDelta"][qi].get<float>();
+                        if (!std::isfinite(qv[qi])) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "maxRotationDelta element must be finite", cp + ".maxRotationDelta[" + std::to_string(qi) + "]"); return false; }
+                    }
+                    d.MaxRotationDelta = glm::quat(qv[0], qv[1], qv[2], qv[3]);
+                    if (!std::isfinite(glm::length(d.MaxRotationDelta)) || glm::length(d.MaxRotationDelta) <= 1e-6f)
+                    { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "maxRotationDelta must be a valid normalizable quaternion", cp + ".maxRotationDelta"); return false; }
+
+                    if (!c["enabled"].is_boolean()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "enabled must be boolean", cp + ".enabled"); return false; }
+                    d.Enabled = c["enabled"].get<bool>();
+
+                    if (!RequireArray(c["curve"], cp + ".curve", errors)) return false;
+                    for (std::size_t pi = 0; pi < c["curve"].size(); ++pi)
+                    {
+                        const json& p = c["curve"][pi];
+                        const std::string pp = cp + ".curve[" + std::to_string(pi) + "]";
+                        if (!RequireObject(p, pp, errors)) return false;
+                        if (!RejectUnknownKeys(p, {"angleDegrees","weight"}, pp, errors)) return false;
+                        for (const char* k : {"angleDegrees","weight"})
+                            if (!HasKey(p, k)) { AddErr(errors, SkeletonProfileSerializationErrorKind::MissingRequiredField, std::string("curve point missing ") + k, pp); return false; }
+                        if (!p["angleDegrees"].is_number()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "angleDegrees must be number", pp + ".angleDegrees"); return false; }
+                        if (!p["weight"].is_number()) { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidFieldType, "weight must be number", pp + ".weight"); return false; }
+                        CorrectiveDriverCurvePoint pt;
+                        pt.AngleDegrees = p["angleDegrees"].get<float>();
+                        pt.Weight = p["weight"].get<float>();
+                        if (!std::isfinite(pt.AngleDegrees) || !std::isfinite(pt.Weight))
+                        { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "curve point values must be finite", pp); return false; }
+                        if (pt.Weight < 0.0f || pt.Weight > 1.0f)
+                        { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "curve point weight must be in [0,1]", pp + ".weight"); return false; }
+                        d.Curve.push_back(pt);
+                    }
+                    if (!CorrectiveDriverRules::IsValidCurve(d.Curve))
+                    { AddErr(errors, SkeletonProfileSerializationErrorKind::InvalidValue, "curve must have >=2 points, strictly ascending angleDegrees, valid weights", cp + ".curve"); return false; }
+
+                    prof.CorrectiveBoneDrivers.push_back(std::move(d));
+                }
             }
 
             outProfile = std::move(prof);

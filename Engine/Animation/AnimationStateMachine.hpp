@@ -49,7 +49,19 @@ public:
             return false;
         CancelTransition();
         if (state == m_CurrentState)
+        {
+            // Same state: if stopped/finished (not playing, not paused), (re)start it.
+            if (!m_Player.IsPlaying() && !m_Player.IsPaused() && !m_TransitionActive)
+            {
+                const KomaEngine::AnimationClip* clip = GetClip(state);
+                if (!IsPlayableClip(clip, state))
+                    return false;
+                m_Player.SetClip(clip);
+                m_Player.SetLoop(true);
+                m_Player.Play();
+            }
             return true;
+        }
 
         const KomaEngine::AnimationClip* clip = GetClip(state);
         if (!IsPlayableClip(clip, state))
@@ -132,6 +144,32 @@ public:
         if (m_TransitionPlayer.has_value())
             m_TransitionPlayer->Pause();
     }
+
+    void Resume()
+    {
+        if (m_Player.IsPaused())
+            m_Player.Play();
+        if (m_TransitionPlayer.has_value() && m_TransitionPlayer->IsPaused())
+            m_TransitionPlayer->Play();
+    }
+
+    void Stop()
+    {
+        m_Player.Stop();
+        if (m_TransitionPlayer.has_value())
+            m_TransitionPlayer->Stop();
+        m_Pose.clear();
+    }
+
+    bool SetTime(float seconds)
+    {
+        return m_Player.SetTime(seconds);
+    }
+
+    float GetTime() const { return m_Player.GetTime(); }
+    float GetDuration() const { return m_Player.GetDuration(); }
+    bool IsPlaying() const { return m_Player.IsPlaying(); }
+    bool IsPaused() const { return m_Player.IsPaused(); }
 
     void SetLoop(bool enabled)
     {

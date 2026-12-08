@@ -1,6 +1,8 @@
 #pragma once
 
+#include "Animation/AnimationBlender.hpp"
 #include "Animation/ISemanticMotionSource.hpp"
+#include "Animation/SemanticBodyMask.hpp"
 #include "Animation/SemanticPose.hpp"
 
 #include <algorithm>
@@ -21,6 +23,9 @@ namespace KomaEngine::Animation
         float Weight = 1.0f;
         int Layer = 0;
         bool Enabled = true;
+        // 08-162: layer composition options (used when this layer is composed over previous layers).
+        SemanticBlendMode Mode = SemanticBlendMode::Override;
+        SemanticBodyMask Mask = SemanticBodyMask::FullBody();
     };
 
     struct MobilityEvaluationDiagnostic
@@ -108,6 +113,36 @@ namespace KomaEngine::Animation
             return true;
         }
 
+        bool SetMode(const std::string& name, SemanticBlendMode mode)
+        {
+            auto idx = FindIndex(name);
+            if (!idx.has_value()) return false;
+            m_Entries[*idx].Mode = mode;
+            return true;
+        }
+
+        bool SetMask(const std::string& name, const SemanticBodyMask& mask)
+        {
+            auto idx = FindIndex(name);
+            if (!idx.has_value()) return false;
+            m_Entries[*idx].Mask = mask;
+            return true;
+        }
+
+        bool SetLayerMode(int layer, SemanticBlendMode mode)
+        {
+            bool any = false;
+            for (auto& e : m_Entries) { if (e.Layer == layer) { e.Mode = mode; any = true; } }
+            return any;
+        }
+
+        bool SetLayerMask(int layer, const SemanticBodyMask& mask)
+        {
+            bool any = false;
+            for (auto& e : m_Entries) { if (e.Layer == layer) { e.Mask = mask; any = true; } }
+            return any;
+        }
+
         const std::vector<MobilitySourceEntry>& GetEntries() const { return m_Entries; }
         void Clear() { m_Entries.clear(); }
 
@@ -143,6 +178,30 @@ namespace KomaEngine::Animation
                 if (!layerResult.Ok) out.Ok = false;
                 if (!layerResult.HasPose) continue;
 
+                // Layer composition settings (deterministic: first enabled contributing entry in this layer).
+                SemanticBlendMode layerMode = SemanticBlendMode::Override;
+                SemanticBodyMask layerMask = SemanticBodyMask::FullBody();
+                float layerWeight = 1.0f;
+                bool hasLayerSettings = false;
+                for (const auto& e : m_Entries)
+                {
+                    if (e.Layer != layer || !e.Enabled) continue;
+                    if (e.Weight <= 0.0f) continue;
+                    layerMode = e.Mode;
+                    layerMask = e.Mask;
+                    layerWeight = e.Weight; // for single-source layer semantics; multi-source layers use internal normalized blend
+                    hasLayerSettings = true;
+                    break;
+                }
+                // If multiple contributing sources exist in layer, treat layer as full-strength composed result
+                // (weights already normalized inside layer). This preserves existing behavior.
+                {
+                    std::size_t contribCount = 0;
+                    for (const auto& e : m_Entries) if (e.Layer == layer && e.Enabled && e.Weight > 0.0f) ++contribCount;
+                    if (contribCount > 1) layerWeight = 1.0f;
+                }
+                (void)hasLayerSettings;
+
                 if (!hasAccum)
                 {
                     accum = layerResult.Pose;
@@ -150,7 +209,7 @@ namespace KomaEngine::Animation
                 }
                 else
                 {
-                    ComposeOverride(accum, layerResult.Pose);
+                    accum = BlendSemanticPose(accum, layerResult.Pose, layerMode, layerWeight, layerMask);
                 }
             }
 

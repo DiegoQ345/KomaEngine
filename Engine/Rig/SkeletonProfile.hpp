@@ -4,6 +4,7 @@
 #include "BodyGroup.hpp"
 #include "BoneRef.hpp"
 #include "BoneType.hpp"
+#include "CorrectiveBoneDriver.hpp"
 #include "DeformationChain.hpp"
 #include "SemanticRole.hpp"
 
@@ -81,6 +82,9 @@ namespace KomaEngine::Rig
 
         // Auxiliary bone classifications. Identity by BoneRef path. One record per auxiliary bone.
         std::vector<AuxiliaryBoneClassification> AuxiliaryBoneClassifications;
+
+        // 08-167: Corrective bone drivers (additive, optional). Old profiles: empty.
+        std::vector<CorrectiveBoneDriverConfig> CorrectiveBoneDrivers;
 
         SkeletonProfile() = default;
 
