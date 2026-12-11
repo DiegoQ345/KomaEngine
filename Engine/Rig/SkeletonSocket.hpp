@@ -119,8 +119,41 @@ namespace KomaEngine::Rig
         return (matchCount == 1) ? found : static_cast<std::size_t>(-1);
     }
 
+    namespace Detail
+    {
+        inline bool IsFiniteMat4(const glm::mat4& m)
+        {
+            for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r) if (!std::isfinite(m[c][r])) return false;
+            return true;
+        }
+
+        inline bool DecomposeTRS(const glm::mat4& m, glm::vec3& t, glm::quat& r, glm::vec3& s)
+        {
+            if (!IsFiniteMat4(m)) return false;
+            t = glm::vec3(m[3]);
+            glm::vec3 col0(m[0]); glm::vec3 col1(m[1]); glm::vec3 col2(m[2]);
+            s.x = glm::length(col0); s.y = glm::length(col1); s.z = glm::length(col2);
+            const float eps = 1e-6f;
+            if (s.x < eps || s.y < eps || s.z < eps) return false;
+            if (!std::isfinite(s.x) || !std::isfinite(s.y) || !std::isfinite(s.z)) return false;
+            glm::mat3 rotM;
+            rotM[0] = col0 / s.x; rotM[1] = col1 / s.y; rotM[2] = col2 / s.z;
+            if (glm::determinant(rotM) < 0.0f) { s.x = -s.x; rotM[0] = -rotM[0]; }
+            r = glm::quat_cast(rotM);
+            const float qlen = glm::length(r);
+            if (!std::isfinite(qlen) || qlen <= 1e-6f) return false;
+            r = r / qlen;
+            if (r.w < 0.0f) r = -r;
+            return true;
+        }
+    }
+
     // Evaluate global transform when the bone ref is already resolved.
-    // Convention: socketGlobal = boneGlobal * socketLocal
+    // Semantics (08-175AM):
+    // - LocalPosition: offset in bone-local axes, oriented by bone rotation but NOT scaled by bone inherited scale
+    //   (prevents FBX import scale, e.g. 100, from amplifying offsets). Position = boneT + boneR * LocalPosition.
+    // - LocalRotation: relative to bone orientation. Rotation = normalize(boneR * LocalRotation).
+    // - LocalScale: composed with inherited bone scale. Scale = boneS * LocalScale (scale inheritance preserved).
     inline std::optional<glm::mat4> EvaluateSocketGlobalTransform(
         const SkeletonSocket& socket,
         const BoneRef& resolvedBoneRef,
@@ -138,7 +171,25 @@ namespace KomaEngine::Rig
         if (nodeIndex == static_cast<std::size_t>(-1) || nodeIndex >= globals.size()) return std::nullopt;
 
         const glm::mat4& boneGlobal = globals[nodeIndex];
-        for (int c = 0; c < 4; ++c) for (int r = 0; r < 4; ++r) if (!std::isfinite(boneGlobal[c][r])) return std::nullopt;
-        return boneGlobal * socket.LocalTransform();
+        if (!Detail::IsFiniteMat4(boneGlobal)) return std::nullopt;
+
+        glm::vec3 boneT{0.0f};
+        glm::quat boneR{1.0f, 0.0f, 0.0f, 0.0f};
+        glm::vec3 boneS{1.0f};
+        if (!Detail::DecomposeTRS(boneGlobal, boneT, boneR, boneS)) return std::nullopt;
+
+        glm::quat localR = socket.LocalRotation;
+        const float qlen = glm::length(localR);
+        if (std::isfinite(qlen) && qlen > 1e-6f) localR = localR / qlen; else localR = glm::quat(1.0f, 0.0f, 0.0f, 0.0f);
+
+        const glm::vec3 worldPos = boneT + (boneR * socket.LocalPosition);
+        glm::quat worldRot = glm::normalize(boneR * localR);
+        if (worldRot.w < 0.0f) worldRot = -worldRot;
+        const glm::vec3 worldScale = boneS * socket.LocalScale;
+
+        const glm::mat4 T = glm::translate(glm::mat4(1.0f), worldPos);
+        const glm::mat4 R = glm::mat4_cast(worldRot);
+        const glm::mat4 S = glm::scale(glm::mat4(1.0f), worldScale);
+        return T * R * S;
     }
 }

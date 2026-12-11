@@ -253,6 +253,151 @@ static void TestBackwardCompatNoSockets(PureTest::Checks& c) {
     }
 }
 
+static void DecomposeTRS(const glm::mat4& m, glm::vec3& t, glm::quat& r, glm::vec3& s) {
+    t = glm::vec3(m[3]);
+    glm::vec3 c0(m[0]), c1(m[1]), c2(m[2]);
+    s.x = glm::length(c0); s.y = glm::length(c1); s.z = glm::length(c2);
+    glm::mat3 rm;
+    rm[0] = c0 / s.x; rm[1] = c1 / s.y; rm[2] = c2 / s.z;
+    if (glm::determinant(rm) < 0.0f) { s.x = -s.x; rm[0] = -rm[0]; }
+    r = glm::normalize(glm::quat_cast(rm));
+    if (r.w < 0.0f) r = -r;
+}
+
+static void TestScaleInheritanceSemantics_08_175AM(PureTest::Checks& c) {
+    // Common hierarchy: Root -> Bone
+    std::vector<std::string> names = {"Root","Bone"};
+    std::vector<std::size_t> parents = {(std::size_t)-1, 0};
+
+    auto evalWithBoneGlobal = [&](const glm::mat4& boneGlobal, const glm::vec3& lp,
+                                  const glm::quat& lr = glm::quat(1,0,0,0),
+                                  const glm::vec3& ls = glm::vec3(1,1,1)) -> std::optional<glm::mat4> {
+        std::vector<glm::mat4> globals = { glm::mat4(1.0f), boneGlobal };
+        SocketEvaluationContext ctx{&names, &parents, &globals};
+        SkeletonProfile p("P");
+        p.AddBoneRef(BoneRef::FromPathString("Root/Bone"));
+        SkeletonSocket s; s.Id="s"; s.Reference=BoneRef::FromPathString("Root/Bone");
+        s.LocalPosition=lp; s.LocalRotation=lr; s.LocalScale=ls;
+        if (!p.AddSocket(s)) return std::nullopt;
+        return p.EvaluateSocketGlobalTransform("s", ctx);
+    };
+
+    const float eps = 1e-3f;
+
+    // 1) Inherited uniform scale 100 + non-zero offset: offset must NOT be multiplied by 100.
+    {
+        const glm::vec3 boneT{0.0f, 96.078682f, -1.123785f}; // real-ish pelvis position
+        const glm::mat4 boneGlobal = glm::translate(glm::mat4(1.0f), boneT) * glm::scale(glm::mat4(1.0f), glm::vec3(100.0f));
+        const glm::vec3 lp{0.0f, -5.0f, -10.0f}; // hip-like offset (model units)
+        auto g = evalWithBoneGlobal(boneGlobal, lp);
+        c.Check(g.has_value(), "scale100 non-zero offset evaluates");
+        if (g) {
+            glm::vec3 t,rS_dummy; glm::quat r; glm::vec3 s;
+            DecomposeTRS(*g, t, r, s);
+            // Position = boneT + I * lp (no scale amplification)
+            c.Check(NearVec(t, glm::vec3(0.0f, 91.078682f, -11.123785f), eps), "scale100 offset not amplified (pos)");
+            // Inherited scale preserved in matrix
+            c.Check(NearVec(s, glm::vec3(100.0f, 100.0f, 100.0f), eps), "scale100 inherited scale preserved");
+            // Rotation identity preserved
+            c.Check(Near(std::fabs(r.w), 1.0f, eps), "scale100 identity rotation preserved");
+        }
+    }
+
+    // 2) Scale 1 + same offset: same positional offset behavior.
+    {
+        const glm::vec3 boneT{0.0f, 96.078682f, -1.123785f};
+        const glm::mat4 boneGlobal = glm::translate(glm::mat4(1.0f), boneT) * glm::scale(glm::mat4(1.0f), glm::vec3(1.0f));
+        const glm::vec3 lp{0.0f, -5.0f, -10.0f};
+        auto g = evalWithBoneGlobal(boneGlobal, lp);
+        c.Check(g.has_value(), "scale1 same offset evaluates");
+        if (g) {
+            glm::vec3 t; glm::quat r; glm::vec3 s;
+            DecomposeTRS(*g, t, r, s);
+            c.Check(NearVec(t, glm::vec3(0.0f, 91.078682f, -11.123785f), eps), "scale1 same offset gives same world offset");
+            c.Check(NearVec(s, glm::vec3(1.0f, 1.0f, 1.0f), eps), "scale1 preserved");
+        }
+    }
+
+    // 3) Zero offset + scale 100: behavior preserved (hand.right case).
+    {
+        const glm::vec3 boneT{-40.107750f, 102.996262f, -4.982749f};
+        const glm::mat4 boneGlobal = glm::translate(glm::mat4(1.0f), boneT) * glm::scale(glm::mat4(1.0f), glm::vec3(100.0f));
+        const glm::vec3 lp{0.0f, 0.0f, 0.0f};
+        auto g = evalWithBoneGlobal(boneGlobal, lp);
+        c.Check(g.has_value(), "scale100 zero offset evaluates");
+        if (g) {
+            glm::vec3 t; glm::quat r; glm::vec3 s;
+            DecomposeTRS(*g, t, r, s);
+            c.Check(NearVec(t, boneT, eps), "zero offset keeps bone position (hand.right case)");
+            c.Check(NearVec(s, glm::vec3(100.0f, 100.0f, 100.0f), eps), "zero offset keeps inherited scale");
+        }
+    }
+
+    // 4) Bone rotation: offset follows bone local orientation (not world axes) and is not scaled.
+    {
+        // Bone rotated 90deg around Z, scale 100, translated.
+        const glm::vec3 boneT{10.0f, 20.0f, 30.0f};
+        const glm::quat boneR = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0,0,1)); // +90deg Z
+        const glm::mat4 boneGlobal = glm::translate(glm::mat4(1.0f), boneT) * glm::mat4_cast(boneR) * glm::scale(glm::mat4(1.0f), glm::vec3(100.0f));
+        const glm::vec3 lp{2.0f, 0.0f, 0.0f}; // local +X
+        auto g = evalWithBoneGlobal(boneGlobal, lp);
+        c.Check(g.has_value(), "rotated+scaled bone evaluates");
+        if (g) {
+            glm::vec3 t; glm::quat r; glm::vec3 s;
+            DecomposeTRS(*g, t, r, s);
+            // Rotating +X by +90deg around Z gives +Y. So world pos = boneT + (0,2,0)
+            c.Check(NearVec(t, glm::vec3(10.0f, 22.0f, 30.0f), eps), "offset follows bone rotation, not scaled by 100");
+            c.Check(NearVec(s, glm::vec3(100.0f, 100.0f, 100.0f), eps), "rotated+scaled inherits scale");
+            // rotation preserved
+            glm::quat rr = (r.w < 0.0f) ? -r : r;
+            glm::quat br = (boneR.w < 0.0f) ? -boneR : boneR;
+            c.Check(Near(std::fabs(glm::dot(rr, br)), 1.0f, eps), "bone rotation preserved (no local rot)");
+        }
+    }
+
+    // 5) LocalRotation and LocalScale composition.
+    {
+        const glm::vec3 boneT{0.0f, 0.0f, 0.0f};
+        const glm::quat boneR = glm::angleAxis(glm::half_pi<float>(), glm::vec3(0,1,0)); // 90deg Y
+        const glm::mat4 boneGlobal = glm::translate(glm::mat4(1.0f), boneT) * glm::mat4_cast(boneR) * glm::scale(glm::mat4(1.0f), glm::vec3(2.0f));
+        const glm::vec3 lp{1.0f, 0.0f, 0.0f};
+        const glm::quat lr = glm::angleAxis(glm::half_pi<float>(), glm::vec3(1,0,0)); // 90deg X local
+        const glm::vec3 ls{3.0f, 4.0f, 5.0f};
+        auto g = evalWithBoneGlobal(boneGlobal, lp, lr, ls);
+        c.Check(g.has_value(), "local rot+scale composition evaluates");
+        if (g) {
+            glm::vec3 t; glm::quat r; glm::vec3 s;
+            DecomposeTRS(*g, t, r, s);
+            // pos = boneT + boneR * lp ; boneR is 90deg around Y: (1,0,0) -> (0,0,-1)
+            c.Check(NearVec(t, glm::vec3(0.0f, 0.0f, -1.0f), eps), "localPos oriented by boneR (scale not applied to pos)");
+            // rotation = boneR * lr
+            glm::quat expectedR = glm::normalize(boneR * lr);
+            glm::quat rr = (r.w < 0.0f) ? -r : r;
+            glm::quat er = (expectedR.w < 0.0f) ? -expectedR : expectedR;
+            c.Check(Near(std::fabs(glm::dot(rr, er)), 1.0f, 1e-3f), "rotation = boneR * localR");
+            // scale = boneS * ls = 2 * (3,4,5)
+            c.Check(NearVec(s, glm::vec3(6.0f, 8.0f, 10.0f), eps), "scale = boneS * localS");
+        }
+    }
+
+    // 6) Non-uniform scale inheritance.
+    {
+        const glm::vec3 boneT{5.0f, 0.0f, 0.0f};
+        const glm::mat4 boneGlobal = glm::translate(glm::mat4(1.0f), boneT) * glm::scale(glm::mat4(1.0f), glm::vec3(100.0f, 50.0f, 25.0f));
+        const glm::vec3 lp{1.0f, 2.0f, 3.0f};
+        auto g = evalWithBoneGlobal(boneGlobal, lp);
+        c.Check(g.has_value(), "non-uniform scale evaluates");
+        if (g) {
+            glm::vec3 t; glm::quat r; glm::vec3 s;
+            DecomposeTRS(*g, t, r, s);
+            // pos must NOT be multiplied by non-uniform scale
+            c.Check(NearVec(t, glm::vec3(6.0f, 2.0f, 3.0f), eps), "non-uniform scale does not amplify offset");
+            // inherited non-uniform scale preserved
+            c.Check(NearVec(s, glm::vec3(100.0f, 50.0f, 25.0f), eps), "non-uniform inherited scale preserved");
+        }
+    }
+}
+
 static void TestYanagiExampleSockets(PureTest::Checks& c) {
     // Real Yanagi hierarchy paths (confirmed from Engine/Core/Application.cpp and Tests/yanagi_visual_deformation_diag.cpp)
     const std::string P = "RootNode/Avatar_Female_Size03_Yanagi/Bip001/Bip001 Pelvis";
@@ -370,5 +515,6 @@ int main() {
     c.Section("08-174 serialization round-trip"); TestSerializationRoundTrip(c);
     c.Section("08-174 backward compat no sockets"); TestBackwardCompatNoSockets(c);
     c.Section("08-174 yanagi example sockets"); TestYanagiExampleSockets(c);
+    c.Section("08-175AM socket offset semantics (scale inheritance)"); TestScaleInheritanceSemantics_08_175AM(c);
     return c.Failed == 0 ? 0 : 1;
 }
