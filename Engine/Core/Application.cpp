@@ -7,6 +7,7 @@
 #include "Animation/DeformableRigPose.hpp"
 #include "Animation/ReferencePose.hpp"
 #include "Animation/SemanticPose.hpp"
+#include "Animation/PositionBasedRetargeter.hpp"
 #include "Animation/SemanticPoseApplier.hpp"
 #include "Animation/SecondaryMotionSolver.hpp"
 #include "Rig/SecondaryMotionGroup.hpp"
@@ -1163,6 +1164,441 @@ void Application::Run()
     }
     // ================= END TEMP 08-173B =================
 
+    // ================= 08-177 Anatomical Variant Runtime Demo =================
+    // Activation: KOMA_ANATOMICAL_VARIANT_DEMO=1 (default OFF; no behavior change otherwise)
+    // Loads the pre-computed anatomical reconstruction variants (A/B/C) of the Yanagi motion and
+    // applies them through the standard retargeting pipeline:
+    //   BuildSemanticPoseFromPositions -> SemanticPose -> ApplySemanticPoseToRig -> BuildSkinningData
+    // H4 fix (08-177N): the PARENT GLOBAL rotation used for child roles comes from the ANIMATED
+    // parent (computed this frame), never from the bind pose.
+    const bool anatomicalVariantDemo177Active = []() {
+        const char* v = std::getenv("KOMA_ANATOMICAL_VARIANT_DEMO");
+        return v && std::string(v) == "1";
+    }();
+
+    // Swap L/R semantic mappings experimental mode:
+    //   Semantic Left  -> physical right bone (R_*)
+    //   Semantic Right -> physical left bone  (L_*)
+    // Intended to compensate the Yanagi FBX bind-pose L/R name inversion (bone names L_*/R_*
+    // are placed on opposite physical sides; see 08-177_Left_Right_Retargeting_Audit).
+    const bool avd177SwapLR = []() {
+        const char* v = std::getenv("KOMA_ANATOMICAL_VARIANT_DEMO_SWAP_LR");
+        return v && std::string(v) == "1";
+    }();
+
+    struct AnatomicalVariantDemo177
+    {
+        enum : std::size_t { NumRoles = 8, NumJoints = 12 }; // NumJoints: L/R Arm/Leg anchor/mid/end
+
+        bool active = false;
+        bool paused = false;
+        float timeSec = 0.0f;
+        float speed = 1.0f;
+        int variantIndex = 0; // 0=A, 1=B, 2=C
+        double logAccum = 0.0;
+
+        struct VariantData
+        {
+            std::vector<glm::vec3> joints[NumJoints];
+            int frameCount = 0;
+        };
+        VariantData variants[3];
+
+        std::shared_ptr<const Model> model;
+        ModelRenderer* renderer = nullptr;
+        KomaEngine::ReferencePose refPose;
+        KomaEngine::Rig::SkeletonProfile profile{"YanagiAnatomicalVariant177"};
+
+        std::vector<std::string> nodePaths;
+        std::vector<std::size_t> nodeParents;
+        std::vector<glm::mat4>   bindLocals;
+        std::vector<glm::mat4>   bindGlobals;
+
+        std::array<bool, NumRoles> hasPrevDelta{};
+        std::array<glm::quat, NumRoles> prevDelta{};
+    } avd177;
+
+    struct AnatomicalVariantSlot
+    {
+        KomaEngine::Rig::SemanticRoleKey key;
+        std::size_t node = static_cast<std::size_t>(-1);
+        std::size_t child = static_cast<std::size_t>(-1);
+        std::size_t secondary = static_cast<std::size_t>(-1);
+        std::size_t obsJoint = 0;
+        std::size_t obsChildJoint = 0;
+        std::size_t obsSecondaryJoint = static_cast<std::size_t>(-1);
+        int pass = 0; // 0 = shoulders/hips (parents not animated), 1 = elbows/knees (animated parents)
+    };
+    std::vector<AnatomicalVariantSlot> avd177Slots;
+
+    const std::string avd177PelvisPath = "RootNode/Avatar_Female_Size03_Yanagi/Bip001/Bip001 Pelvis";
+    const std::string avd177Spine2Path = avd177PelvisPath + "/Bip001 Spine/Bip001 Spine1/Bip001 Spine2";
+    const std::string avd177LClavPath = avd177Spine2Path + "/Bip001 L Clavicle";
+    const std::string avd177RClavPath = avd177Spine2Path + "/Bip001 R Clavicle";
+    const std::string avd177LUpperArmPath = avd177LClavPath + "/Bip001 L UpperArm";
+    const std::string avd177LForearmPath = avd177LUpperArmPath + "/Bip001 L Forearm";
+    const std::string avd177LHandPath = avd177LForearmPath + "/Bip001 L Hand";
+    const std::string avd177RUpperArmPath = avd177RClavPath + "/Bip001 R UpperArm";
+    const std::string avd177RForearmPath = avd177RUpperArmPath + "/Bip001 R Forearm";
+    const std::string avd177RHandPath = avd177RForearmPath + "/Bip001 R Hand";
+    const std::string avd177LThighPath = avd177PelvisPath + "/Bip001 L Thigh";
+    const std::string avd177LCalfPath = avd177LThighPath + "/Bip001 L Calf";
+    const std::string avd177LFootPath = avd177LCalfPath + "/Bip001 L Foot";
+    const std::string avd177RThighPath = avd177PelvisPath + "/Bip001 R Thigh";
+    const std::string avd177RCalfPath = avd177RThighPath + "/Bip001 R Calf";
+    const std::string avd177RFootPath = avd177RCalfPath + "/Bip001 R Foot";
+
+    auto avd177FindNode = [&](const std::string& path) -> std::size_t {
+        for (std::size_t i = 0; i < avd177.nodePaths.size(); ++i)
+            if (avd177.nodePaths[i] == path) return i;
+        return static_cast<std::size_t>(-1);
+    };
+
+    auto avd177RotationOf = [&](const glm::mat4& m, glm::quat& outRot) -> bool {
+        glm::vec3 t, s;
+        if (!KomaEngine::ReferencePose::DecomposeLocalTransformTRS(m, t, outRot, s)) return false;
+        outRot = glm::normalize(outRot);
+        return true;
+    };
+
+    // Sample a joint position at time t (seconds) with linear interpolation between frames.
+    auto avd177SampleJoint = [&](std::size_t variant, std::size_t jointIndex, float t, glm::vec3& out) -> bool {
+        if (variant >= 3 || jointIndex >= AnatomicalVariantDemo177::NumJoints) return false;
+        const auto& vd = avd177.variants[variant];
+        if (vd.frameCount <= 1 || vd.joints[jointIndex].size() != static_cast<std::size_t>(vd.frameCount)) return false;
+        const float duration = 6.439773106439773f; // NPZ metadata (194 frames @ ~30 fps)
+        float f = (t / duration) * static_cast<float>(vd.frameCount - 1);
+        if (!(f >= 0.0f)) f = 0.0f;
+        const float maxF = static_cast<float>(vd.frameCount - 1);
+        if (f > maxF) f = maxF;
+        const std::size_t i0 = static_cast<std::size_t>(std::floor(f));
+        const std::size_t i1 = (i0 + 1 < static_cast<std::size_t>(vd.frameCount)) ? (i0 + 1) : i0;
+        const float a = f - static_cast<float>(i0);
+        const glm::vec3& a_ = vd.joints[jointIndex][i0];
+        const glm::vec3& b_ = vd.joints[jointIndex][i1];
+        out.x = a_.x + (b_.x - a_.x) * a;
+        out.y = a_.y + (b_.y - a_.y) * a;
+        out.z = a_.z + (b_.z - a_.z) * a;
+        return true;
+    };
+
+    auto avd177Init = [&]() -> bool {
+        avd177.active = false;
+        avd177.model = characterModel;
+        avd177.renderer = &characterRenderer;
+        if (!avd177.model || !avd177.renderer) {
+            Logger::Error("[08-177] model/renderer unavailable");
+            return false;
+        }
+
+        // Resolve data files by walking up from CWD (binary may run from build/ or repo root).
+        auto resolvePath = [](const char* rel) -> std::string {
+            std::error_code ec;
+            std::filesystem::path cur = std::filesystem::current_path(ec);
+            if (ec) return rel;
+            for (int i = 0; i < 10; ++i) {
+                std::filesystem::path cand = cur / rel;
+                if (std::filesystem::exists(cand, ec)) return cand.string();
+                std::filesystem::path parent = cur.parent_path();
+                if (parent == cur) break;
+                cur = parent;
+            }
+            return rel;
+        };
+        auto loadVariant = [&](std::size_t variant, const char* rel) -> bool {
+            const std::string p = resolvePath(rel);
+            std::ifstream f(p, std::ios::binary);
+            if (!f) { Logger::Error("[08-177] variant binary not found: " + p); return false; }
+            std::int32_t fc = 0;
+            f.read(reinterpret_cast<char*>(&fc), sizeof(fc));
+            if (!f || fc <= 0 || fc > 4096) { Logger::Error("[08-177] invalid frameCount in " + p); return false; }
+            auto& vd = avd177.variants[variant];
+            vd.frameCount = fc;
+            for (std::size_t j = 0; j < AnatomicalVariantDemo177::NumJoints; ++j) {
+                vd.joints[j].resize(static_cast<std::size_t>(fc));
+                f.read(reinterpret_cast<char*>(vd.joints[j].data()),
+                       static_cast<std::streamsize>(fc) * 3 * static_cast<std::streamsize>(sizeof(float)));
+                if (!f) { Logger::Error("[08-177] truncated joint array " + std::to_string(j) + " in " + p); return false; }
+            }
+            for (std::size_t j = 0; j < AnatomicalVariantDemo177::NumJoints; ++j)
+                for (const auto& v : vd.joints[j])
+                    if (!std::isfinite(v.x) || !std::isfinite(v.y) || !std::isfinite(v.z)) {
+                        Logger::Error("[08-177] non-finite joint coordinate in " + p);
+                        return false;
+                    }
+            Logger::Info("[08-177] loaded " + p + " (frames=" + std::to_string(fc) + ")");
+            return true;
+        };
+        bool ok = loadVariant(0, "Docs/Diagnostics/08-177_Anatomical_Reconstruction/variant_a.bin");
+        ok = loadVariant(1, "Docs/Diagnostics/08-177_Anatomical_Reconstruction/variant_b.bin") && ok;
+        ok = loadVariant(2, "Docs/Diagnostics/08-177_Anatomical_Reconstruction/variant_c.bin") && ok;
+        if (!ok) return false;
+        if (avd177.variants[0].frameCount != avd177.variants[1].frameCount ||
+            avd177.variants[1].frameCount != avd177.variants[2].frameCount) {
+            Logger::Error("[08-177] variant frame counts differ");
+            return false;
+        }
+
+        // Effective bone destinations per semantic laterality.
+        // Normal mode:  Semantic Left  -> L_* bone, Semantic Right -> R_* bone.
+        // Swapped mode: Semantic Left  -> R_* bone (physical left side), Semantic Right -> L_* bone (physical right side).
+        // This compensates the Yanagi FBX bind-pose L/R name inversion.
+        // Observed BIN joints stay tied to the semantic side (Left -> L_Arm/L_Leg data), only the
+        // destination bone changes; obsJoint indices are therefore unchanged.
+        const std::string effLUpperArm = avd177SwapLR ? avd177RUpperArmPath : avd177LUpperArmPath;
+        const std::string effRUpperArm = avd177SwapLR ? avd177LUpperArmPath : avd177RUpperArmPath;
+        const std::string effLForearm  = avd177SwapLR ? avd177RForearmPath : avd177LForearmPath;
+        const std::string effRForearm  = avd177SwapLR ? avd177LForearmPath : avd177RForearmPath;
+        const std::string effLHand     = avd177SwapLR ? avd177RHandPath : avd177LHandPath;
+        const std::string effRHand     = avd177SwapLR ? avd177LHandPath : avd177RHandPath;
+        const std::string effLThigh    = avd177SwapLR ? avd177RThighPath : avd177LThighPath;
+        const std::string effLCalf     = avd177SwapLR ? avd177RCalfPath : avd177LCalfPath;
+        const std::string effLFoot     = avd177SwapLR ? avd177RFootPath : avd177LFootPath;
+        const std::string effRThigh    = avd177SwapLR ? avd177LThighPath : avd177RThighPath;
+        const std::string effRCalf     = avd177SwapLR ? avd177LCalfPath : avd177RCalfPath;
+        const std::string effRFoot     = avd177SwapLR ? avd177LFootPath : avd177RFootPath;
+
+        // Semantic profile for the 8 driven roles (Yanagi hierarchy).
+        auto addBone = [&](const std::string& p) {
+            avd177.profile.AddBoneRef(KomaEngine::Rig::BoneRef::FromPathString(p));
+        };
+        addBone(avd177LUpperArmPath); addBone(avd177LForearmPath); addBone(avd177LHandPath);
+        addBone(avd177RUpperArmPath); addBone(avd177RForearmPath); addBone(avd177RHandPath);
+        addBone(avd177LThighPath);    addBone(avd177LCalfPath);    addBone(avd177LFootPath);
+        addBone(avd177RThighPath);    addBone(avd177RCalfPath);    addBone(avd177RFootPath);
+        auto addAssoc = [&](const char* role, KomaEngine::Rig::Laterality lat, const std::string& p) {
+            avd177.profile.AddSemanticAssociation(KomaEngine::Rig::SemanticRole(role), lat,
+                                                  KomaEngine::Rig::BoneRef::FromPathString(p));
+        };
+        addAssoc("Shoulder", KomaEngine::Rig::Laterality::Left,  effLUpperArm);
+        addAssoc("Shoulder", KomaEngine::Rig::Laterality::Right, effRUpperArm);
+        addAssoc("Elbow",    KomaEngine::Rig::Laterality::Left,  effLForearm);
+        addAssoc("Elbow",    KomaEngine::Rig::Laterality::Right, effRForearm);
+        addAssoc("Hip",      KomaEngine::Rig::Laterality::Left,  effLThigh);
+        addAssoc("Hip",      KomaEngine::Rig::Laterality::Right, effRThigh);
+        addAssoc("Knee",     KomaEngine::Rig::Laterality::Left,  effLCalf);
+        addAssoc("Knee",     KomaEngine::Rig::Laterality::Right, effRCalf);
+
+        auto refOpt = KomaEngine::ReferencePose::CaptureBindPose(*avd177.model);
+        if (!refOpt || !refOpt->IsValid()) {
+            Logger::Error("[08-177] ReferencePose::CaptureBindPose failed");
+            return false;
+        }
+        avd177.refPose = *refOpt;
+
+        // Flatten hierarchy (DFS, same order as Model::NodeTable).
+        avd177.nodePaths.clear(); avd177.nodeParents.clear(); avd177.bindLocals.clear(); avd177.bindGlobals.clear();
+        auto walk = [&](auto&& self, const ModelNode& node, std::size_t parent, const std::string& prefix) -> void {
+            const std::string path = prefix.empty() ? node.Name : prefix + "/" + node.Name;
+            const std::size_t idx = avd177.nodePaths.size();
+            avd177.nodePaths.push_back(path);
+            avd177.nodeParents.push_back(parent);
+            avd177.bindLocals.push_back(node.LocalTransform);
+            avd177.bindGlobals.push_back(parent == static_cast<std::size_t>(-1)
+                ? node.LocalTransform
+                : avd177.bindGlobals[parent] * node.LocalTransform);
+            for (const auto& child : node.Children) self(self, child, idx, path);
+        };
+        walk(walk, avd177.model->RootNode, static_cast<std::size_t>(-1), std::string());
+        if (avd177.bindGlobals.size() != avd177.model->NodeTable.size()) {
+            Logger::Error("[08-177] node hierarchy size mismatch vs NodeTable");
+            return false;
+        }
+
+        // Role slot table. Joint indices: 0..5 arm chains (L then R: anchor/mid/end), 6..11 leg chains.
+        avd177Slots.clear();
+        auto addSlot = [&](const char* role, KomaEngine::Rig::Laterality lat,
+                           const std::string& nodePath, const std::string& childPath, const std::string& secondaryPath,
+                           std::size_t obsJoint, std::size_t obsChildJoint, std::size_t obsSecondaryJoint, int pass) {
+            AnatomicalVariantSlot slot;
+            slot.key = KomaEngine::Rig::SemanticRoleKey(KomaEngine::Rig::SemanticRole(role), lat, std::nullopt);
+            slot.node = avd177FindNode(nodePath);
+            slot.child = avd177FindNode(childPath);
+            slot.secondary = secondaryPath.empty() ? static_cast<std::size_t>(-1) : avd177FindNode(secondaryPath);
+            slot.obsJoint = obsJoint;
+            slot.obsChildJoint = obsChildJoint;
+            slot.obsSecondaryJoint = obsSecondaryJoint;
+            slot.pass = pass;
+            avd177Slots.push_back(slot);
+        };
+        const std::size_t npos = static_cast<std::size_t>(-1);
+        addSlot("Shoulder", KomaEngine::Rig::Laterality::Left,  effLUpperArm, effLForearm, effLHand, 0, 1, 2,  0);
+        addSlot("Shoulder", KomaEngine::Rig::Laterality::Right, effRUpperArm, effRForearm, effRHand, 3, 4, 5,  0);
+        addSlot("Hip",      KomaEngine::Rig::Laterality::Left,  effLThigh,    effLCalf,    effLFoot, 6, 7, 8,  0);
+        addSlot("Hip",      KomaEngine::Rig::Laterality::Right, effRThigh,    effRCalf,    effRFoot, 9, 10, 11, 0);
+        addSlot("Elbow",    KomaEngine::Rig::Laterality::Left,  effLForearm,  effLHand,    "",               1, 2, npos, 1);
+        addSlot("Elbow",    KomaEngine::Rig::Laterality::Right, effRForearm,  effRHand,    "",               4, 5, npos, 1);
+        addSlot("Knee",     KomaEngine::Rig::Laterality::Left,  effLCalf,     effLFoot,    "",               7, 8, npos, 1);
+        addSlot("Knee",     KomaEngine::Rig::Laterality::Right, effRCalf,     effRFoot,    "",              10, 11, npos, 1);
+        for (std::size_t i = 0; i < avd177Slots.size(); ++i) {
+            const auto& s = avd177Slots[i];
+            if (s.node == npos || s.child == npos) {
+                Logger::Error("[08-177] failed to resolve node path for role index " + std::to_string(i));
+                return false;
+            }
+            if (s.secondary == npos && s.obsSecondaryJoint != npos) {
+                // Secondary is optional (twist estimation only); log and continue without it.
+                Logger::Warning("[08-177] secondary node not resolved for role index " + std::to_string(i) + " (twist will be preserved)");
+            }
+        }
+
+        avd177.hasPrevDelta.fill(false);
+        avd177.prevDelta.fill(glm::quat(1, 0, 0, 0));
+        avd177.timeSec = 0.0f;
+        avd177.variantIndex = 0;
+        avd177.paused = false;
+        avd177.logAccum = 0.0;
+        avd177.active = true;
+        Logger::Info("[08-177] Anatomical variant demo ACTIVE (KOMA_ANATOMICAL_VARIANT_DEMO=1)");
+        Logger::Info("[08-177] Controls: 1=Variant A, 2=Variant B, 3=Variant C, SPACE=pause/resume, R=reset");
+        Logger::Info(std::string("[08-177] L/R mapping: ") + (avd177SwapLR ? "SWAPPED (Left->R_*, Right->L_*)" : "NORMAL (Left->L_*, Right->R_*)"));
+        return true;
+    };
+    auto avd177ApplyFrame = [&](float dt) {
+        if (!avd177.active || !avd177.model || !avd177.renderer || avd177Slots.empty()) return;
+
+        const float duration = 6.439773106439773f; // nominal clip duration (s)
+        if (!avd177.paused) {
+            avd177.timeSec += dt * avd177.speed;
+            while (avd177.timeSec >= duration) avd177.timeSec -= duration;
+            if (avd177.timeSec < 0.0f) avd177.timeSec = 0.0f;
+        }
+        const float t = avd177.timeSec;
+        const std::size_t V = static_cast<std::size_t>(avd177.variantIndex);
+
+        std::vector<glm::mat4> animatedGlobals = avd177.bindGlobals;
+        std::array<glm::quat, AnatomicalVariantDemo177::NumRoles> smoothedDelta{};
+        std::array<char, AnatomicalVariantDemo177::NumRoles> slotOk{};
+
+        auto smoothDelta = [&](std::size_t slot, const glm::quat& in) -> glm::quat {
+            glm::quat d = glm::normalize(in);
+            if (avd177.hasPrevDelta[slot]) {
+                glm::quat p = glm::normalize(avd177.prevDelta[slot]);
+                if (glm::dot(p, d) < 0.0f) d = -d; // sign continuity
+                d = glm::normalize(glm::slerp(p, d, 0.5f)); // conservative SLERP (r1, alpha = 0.5)
+            }
+            return d;
+        };
+
+        auto makeInput = [&](const AnatomicalVariantSlot& slot) {
+            KomaEngine::Animation::PositionRetargetRoleInput in;
+            in.Role = slot.key;
+
+            glm::vec3 obs{}, obsChild{}, obsSec{};
+            in.HasObservedPosition = avd177SampleJoint(V, slot.obsJoint, t, obs);
+            in.ObservedPosition = obs;
+            in.HasObservedChildPosition = avd177SampleJoint(V, slot.obsChildJoint, t, obsChild);
+            in.ObservedChildPosition = obsChild;
+            if (slot.obsSecondaryJoint != std::size_t(-1)) {
+                in.HasObservedSecondaryPosition = avd177SampleJoint(V, slot.obsSecondaryJoint, t, obsSec);
+                in.ObservedSecondaryPosition = obsSec;
+            }
+
+            in.HasReferencePosition = true;
+            in.ReferencePosition = glm::vec3(avd177.bindGlobals[slot.node][3]);
+            in.HasReferenceChildPosition = true;
+            in.ReferenceChildPosition = glm::vec3(avd177.bindGlobals[slot.child][3]);
+            if (slot.secondary != std::size_t(-1)) {
+                in.HasReferenceSecondaryPosition = true;
+                in.ReferenceSecondaryPosition = glm::vec3(avd177.bindGlobals[slot.secondary][3]);
+            }
+
+            glm::quat rr{1, 0, 0, 0}, rl{1, 0, 0, 0};
+            if (avd177RotationOf(avd177.bindGlobals[slot.node], rr)) { in.HasTargetReferenceGlobalRotation = true; in.TargetReferenceGlobalRotation = rr; }
+            if (avd177RotationOf(avd177.bindLocals[slot.node], rl))   { in.HasTargetReferenceLocalRotation = true;  in.TargetReferenceLocalRotation = rl;  }
+
+            // Parent GLOBAL rotation: bind parent for pass 0, ANIMATED parent for pass 1 (H4 fix).
+            const std::size_t pIdx = avd177.nodeParents[slot.node];
+            glm::quat pq{1, 0, 0, 0};
+            if (pIdx != std::size_t(-1) && pIdx < animatedGlobals.size()) {
+                avd177RotationOf(animatedGlobals[pIdx], pq);
+            }
+            in.ParentPoseGlobalRotation = pq;
+            in.HasParentPoseGlobalRotation = true;
+            return in;
+        };
+
+        auto runPass = [&](int pass) {
+            std::vector<KomaEngine::Animation::PositionRetargetRoleInput> inputs;
+            std::vector<std::size_t> indices;
+            for (std::size_t i = 0; i < avd177Slots.size(); ++i) {
+                if (avd177Slots[i].pass != pass) continue;
+                inputs.push_back(makeInput(avd177Slots[i]));
+                indices.push_back(i);
+            }
+            auto result = KomaEngine::Animation::BuildSemanticPoseFromPositions(inputs);
+            std::size_t nonOk = 0;
+            for (const auto& d : result.Diagnostics)
+                if (d.Status != KomaEngine::Animation::PositionRetargetStatus::Ok) ++nonOk;
+            for (std::size_t k = 0; k < indices.size(); ++k) {
+                const std::size_t i = indices[k];
+                const auto& out = result.Roles[k];
+                if (!out.HasLocalDelta) continue;
+                const glm::quat d = smoothDelta(i, out.LocalDelta);
+                smoothedDelta[i] = d;
+                slotOk[i] = 1;
+                // Propagate the animated ancestor so pass-1 children read the animated parent global (H4).
+                if (pass == 0) {
+                    const std::size_t nodeIdx = avd177Slots[i].node;
+                    const std::size_t pIdx = avd177.nodeParents[nodeIdx];
+                    const glm::mat4 parentG = (pIdx == std::size_t(-1)) ? glm::mat4(1.0f) : animatedGlobals[pIdx];
+                    glm::vec3 t3{0.0f}, s3{1.0f}; glm::quat r3{1, 0, 0, 0};
+                    if (KomaEngine::ReferencePose::DecomposeLocalTransformTRS(avd177.bindLocals[nodeIdx], t3, r3, s3)) {
+                        const glm::mat4 local = glm::translate(glm::mat4(1.0f), t3)
+                            * glm::mat4_cast(glm::normalize(r3 * d))
+                            * glm::scale(glm::mat4(1.0f), s3);
+                        animatedGlobals[nodeIdx] = parentG * local;
+                    }
+                }
+            }
+            return nonOk;
+        };
+
+        const std::size_t nonOk0 = runPass(0);
+        const std::size_t nonOk1 = runPass(1);
+
+        // Commit smoothed deltas into history.
+        for (std::size_t i = 0; i < avd177Slots.size(); ++i) {
+            if (slotOk[i]) {
+                avd177.prevDelta[i] = smoothedDelta[i];
+                avd177.hasPrevDelta[i] = true;
+            }
+        }
+
+        // Final pose: reference-relative local deltas; applier reuses the bind ReferencePose.
+        KomaEngine::Animation::SemanticPose pose;
+        std::size_t requested = 0;
+        for (std::size_t i = 0; i < avd177Slots.size(); ++i) {
+            if (!slotOk[i]) continue;
+            pose.SetRotation(avd177Slots[i].key, smoothedDelta[i]);
+            ++requested;
+        }
+
+        auto applyRes = KomaEngine::Animation::ApplySemanticPoseToRig(
+            avd177.profile, avd177.refPose, *avd177.model, pose);
+        if (!applyRes.Ok) {
+            Logger::Warning("[08-177] ApplySemanticPoseToRig failed");
+            return;
+        }
+        const SkinningBuildResult skin = BuildSkinningData(*avd177.model, applyRes.Pose.LocalTransforms);
+        if (!avd177.renderer->UpdateSkinningData(skin)) {
+            Logger::Warning("[08-177] UpdateSkinningData failed");
+        }
+
+        avd177.logAccum += static_cast<double>(dt);
+        if (avd177.logAccum >= 2.0) {
+            avd177.logAccum = 0.0;
+            const char* vn = avd177.variantIndex == 0 ? "A" : (avd177.variantIndex == 1 ? "B" : "C");
+            Logger::Info(std::string("[08-177] variant=") + vn +
+                         " t=" + std::to_string(t) +
+                         " applied=" + std::to_string(applyRes.AppliedRotationCount) + "/" + std::to_string(avd177Slots.size()) +
+                         " diagNonOk=" + std::to_string(nonOk0 + nonOk1));
+        }
+    };
+
+    if (anatomicalVariantDemo177Active && !avd177.active) {
+        avd177Init();
+    }
 
     Input input(window.GetHandle());
     CameraController cameraController(camera, input, window);
@@ -1365,8 +1801,37 @@ void Application::Run()
             p1=n1;p2=n2;p3=n3;p4=n4;p5=n5;p6=n6;pR=nR;
             if (changed) smSetWindowStatus("key");
         }
-        prevF5 = nowF5;
-        prevF6 = nowF6;
+        // 08-177 anatomical variant demo keys
+        if (anatomicalVariantDemo177Active && avd177.active) {
+            static bool kVariant1 = false, kVariant2 = false, kVariant3 = false, kSpace = false, kReset = false;
+            const bool v1 = glfwGetKey(window.GetHandle(), GLFW_KEY_1) == GLFW_PRESS;
+            const bool v2 = glfwGetKey(window.GetHandle(), GLFW_KEY_2) == GLFW_PRESS;
+            const bool v3 = glfwGetKey(window.GetHandle(), GLFW_KEY_3) == GLFW_PRESS;
+            const bool vSpace = glfwGetKey(window.GetHandle(), GLFW_KEY_SPACE) == GLFW_PRESS;
+            const bool vReset = glfwGetKey(window.GetHandle(), GLFW_KEY_R) == GLFW_PRESS;
+            auto onSwitch = [&](int idx) {
+                avd177.variantIndex = idx;
+                avd177.timeSec = 0.0f;
+                avd177.hasPrevDelta.fill(false);
+                avd177.logAccum = 0.0;
+                Logger::Info(std::string("[08-177] Variant ") + (idx == 0 ? "A (Reference)" : (idx == 1 ? "B (Anatomical)" : "C (Stabilized)")));
+            };
+            if (v1 && !kVariant1) onSwitch(0);
+            if (v2 && !kVariant2) onSwitch(1);
+            if (v3 && !kVariant3) onSwitch(2);
+            if (vSpace && !kSpace) {
+                avd177.paused = !avd177.paused;
+                Logger::Info(std::string("[08-177] ") + (avd177.paused ? "PAUSED" : "PLAYING"));
+            }
+            if (vReset && !kReset) {
+                avd177.timeSec = 0.0f;
+                avd177.hasPrevDelta.fill(false);
+                Logger::Info("[08-177] reset to frame 0");
+            }
+            kVariant1 = v1; kVariant2 = v2; kVariant3 = v3; kSpace = vSpace; kReset = vReset;
+        }
+
+        prevF5 = nowF5;        prevF6 = nowF6;
         prevF7 = nowF7;
         prevF9 = nowF9;
 
@@ -1560,8 +2025,12 @@ void Application::Run()
             if (smTitleAccum > 0.25f) { smTitleAccum = 0.0f; smSetWindowStatus(nullptr); }
         }
 
-        Update(deltaTime);
+        // 08-177 anatomical variant demo (per-frame)
+        if (anatomicalVariantDemo177Active && avd177.active) {
+            avd177ApplyFrame(deltaTime);
+        }
 
+        Update(deltaTime);
         const glm::vec3 lightDirection = glm::normalize(glm::vec3(0.5f, 1.0f, 0.3f));
         const glm::mat4 lightView = glm::lookAt(
             lightDirection * 10.0f,
